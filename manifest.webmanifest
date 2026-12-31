@@ -1,0 +1,4 @@
+{ "name": "DE-MOON", "short_name": "DE-MOON", "description": "Live, trade and dream on the Moon", "start_url": "./", "scope": "./",
+  "display": "fullscreen", "orientation": "landscape", "background_color": "#05081a", "theme_color": "#0a0f2c",
+  "icons": [ { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+             { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }

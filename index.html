@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0a0f2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>DE-MOON</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="hud" hidden>
+  <div id="profile" class="panel"><b id="pname"></b><span class="gold">● <span id="gold"></span></span>
+    <span class="bar"><i id="energy"></i><em id="energytext"></em></span></div>
+  <div id="quest" class="panel"></div>
+  <div id="title">DE-MOON<small>Live • Trade • Dream</small></div>
+  <div id="top"><button data-open="shop">🛒<small>Shop</small></button><button data-open="bag">🎒<small>Inventory</small></button><button data-open="menu">⚙️<small>Settings</small></button></div>
+  <canvas id="map" width="160" height="160"></canvas>
+  <div id="stick"><i></i></div>
+  <div id="actions"><button id="run">🏃<small>Run</small></button><button id="jump">🤸<small>Jump</small></button><button id="act">✋<small>Interact</small></button></div>
+  <div id="prompt" hidden></div>
+  <div id="toast" hidden></div>
+</div>
+<div id="modal" hidden><div class="panel"><button id="close" aria-label="Close">✕</button><h2 id="mtitle"></h2><div id="mbody"></div></div></div>
+<div id="start"><div class="panel">
+  <h1>DE-MOON</h1><p>Live • Trade • Dream</p>
+  <input id="nick" maxlength="14" placeholder="Game nickname" autocomplete="off">
+  <label><input type="radio" name="look" value="boy" checked> Silver suit</label>
+  <label><input type="radio" name="look" value="girl"> Silver dress and hijab</label>
+  <button id="play">Play</button>
+  <small>Use a nickname, not your real name.</small>
+</div></div>
+<script type="module" src="js/game.js"></script>
+</body>
+</html>
