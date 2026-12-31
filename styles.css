@@ -40,4 +40,5 @@ h2{margin:0 40px 12px 0;font-size:20px}
 #play{font-size:20px;background:linear-gradient(#3b7bff,#1c46c9)}
 @media (max-width:900px),(max-height:500px){#title{display:none}#quest{top:98px;max-width:170px}#map{width:96px;height:96px}#top button{width:52px}#top small{display:none}
   #stick{width:112px;height:112px}#stick i{left:30px;top:30px}#actions{gap:6px}#actions button{width:54px;height:54px}#actions #act{width:72px;height:72px}}
+@media (max-width:760px){#actions #wave{display:none}}
 @media (max-width:480px){#actions{flex-direction:column;align-items:flex-end}#prompt{bottom:170px}#top{flex-direction:column}#map{top:auto;bottom:auto;right:70px;top:10px;width:84px;height:84px}}

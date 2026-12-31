@@ -2,6 +2,15 @@
 import { M, MAT } from './engine.js';
 import { house, placer } from './models.js';
 import { SHOP_NAMES } from './data.js';
+import { piece } from './gltf.js';
+
+// Pieces taken from assets/de_moon_plaza_scene.glb
+export function loadPlaza(r, glb) {
+  const names = { tile: 'PlazaTile8m_inst', path: 'GlowPathTile8m_inst', arch: 'AT6MallArch_inst', tower: 'MoonTower_inst',
+    palm: 'PalmPlanter_inst', lamp: 'StreetLamp_inst', cottage: 'MoonCottage_inst', lucky: 'LuckyMoonMachine_inst', terrain: 'LunarTerrain80m_inst' };
+  for (const [key, name] of Object.entries(names)) r.addModel(key, piece(glb, name), !['tile', 'path', 'terrain'].includes(key));
+  if (glb.image) r.albedo = r.texture(glb.image);
+}
 
 export const HOME_PLOTS = {
   starter: { x: 36, z: 34 }, cottage: { x: 56, z: 34 }, mansion: { x: 42, z: 2 }, palace: { x: 78, z: 2 },
@@ -14,25 +23,25 @@ export function buildWorld(r, withSigns = true) {
   const solid = (x, z, sx, sz, h = 5) => solids.push({ x0: x-sx/2, x1: x+sx/2, z0: z-sz/2, z1: z+sz/2, h });
   const add = (mesh, x, y, z, sx, sy, sz, color, kind = 0, gloss = 0.2, ry = 0, rx = 0, rz = 0) =>
     r.add('fixed', mesh, M.trs(x, y, z, sx, sy, sz, ry, rx, rz), color, kind, gloss);
+  const put = (mesh, x, y, z, s = 1, ry = 0) => r.add('fixed', mesh, M.trs(x, y, z, s, s, s, ry), [1,1,1], MAT.model);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-  add('box', 0, -1, 0, 900, 2, 900, [0.34,0.35,0.38], MAT.moon, 0);
-  add('box', 0, -0.98, -40, 196, 2, 250, [0.3,0.33,0.43], MAT.tiles, 0.7);     // city paving
+  add('box', 0, -1.2, 0, 900, 2, 900, [0.34,0.35,0.38], MAT.moon, 0);
+  // City paving, with the glowing boulevard leading to the mall
+  for (let x = -92; x <= 92; x += 8) for (let z = -160; z <= 80; z += 8)
+    put(x === 0 && z > -30 ? 'path' : 'tile', x, -0.07, z);
+  for (let z = -130; z <= 60; z += 118) for (const s of [-1, 1]) put('terrain', s*168, -0.2, z, 1.6, s*z);
+  for (const x of [-64, 64]) { put('terrain', x, -0.2, -234, 1.6, x); put('terrain', x, -0.2, 156, 1.6, -x); }
   // Rocks and crater rims outside the city
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 150; i++) {
     const a = rnd()*Math.PI*2, d = 165 + rnd()*200, s = 2 + rnd()**3*26;
     add('sphere', Math.cos(a)*d, -s*0.1, -40 + Math.sin(a)*d, s*1.6, s*(0.4+rnd()*0.6), s*1.4, [0.36,0.37,0.4], MAT.moon, 0, rnd()*6);
   }
   // Skyline towers
-  for (let i = 0; i < 46; i++) {
-    const a = i/46*Math.PI*2 + rnd()*0.1, d = 128 + rnd()*30;
+  for (let i = 0; i < 34; i++) {
+    const a = i/34*Math.PI*2 + rnd()*0.1, d = 128 + rnd()*30;
     const x = Math.cos(a)*d*1.02, z = -45 + Math.sin(a)*d*1.2, h = 22 + rnd()*55, w = 7 + rnd()*8;
-    const round = rnd() > 0.5;
-    add(round ? 'cyl' : 'box', x, h/2, z, w, h, w, [0.28,0.34,0.5], MAT.windows, 0.7);
-    add('cyl', x, h + 0.4, z, w*1.3, 0.8, w*1.3, [0.8,0.84,0.95], MAT.metal, 0.9);
-    add('cyl', x, h + 1, z, w*1.32, 0.25, w*1.32, [0.2,0.5,1], MAT.glow);
-    add('dome', x, h + 1, z, w*0.8, w*0.8, w*0.8, [0.5,0.65,0.95], MAT.metal, 1);
-    add('cyl', x, h + w*0.4 + 4, z, 0.3, 7, 0.3, [0.8,0.85,0.95], MAT.metal, 0.8);
+    put('tower', x, 0, z, 0.55 + h/70 + w/60, rnd()*6.28);
   }
 
   // AT6 Mall: open-roof walls with 54 shops
@@ -46,14 +55,12 @@ export function buildWorld(r, withSigns = true) {
   wall(0, -161, 142, 2); wall(-71, -95, 2, 130); wall(71, -95, 2, 130);
   wall(-41, -30, 62, 2, 6); wall(41, -30, 62, 2, 6);
   for (const s of [-1, 1]) {
-    add('cyl', s*11, 7, -30, 3, 14, 3, silver, MAT.metal, 0.9); solid(s*11, -30, 3, 3, 14);
-    add('cyl', s*11, 7, -28.4, 0.4, 13, 0.4, blue, MAT.glow);
     add('cyl', s*30, 9, -161, 16, 18, 16, [0.3,0.36,0.56], MAT.windows, 0.8);
     add('dome', s*30, 18, -161, 17, 12, 17, [0.45,0.62,0.95], MAT.metal, 1);
   }
-  add('box', 0, 13.4, -30, 25, 1.2, 3, silver, MAT.metal, 0.9);
-  add('dome', 0, 14, -30, 18, 9, 6, [0.45,0.62,0.95], MAT.metal, 1);
-  sign('AT6 MALL', 0, 11.2, -28.4, 16, 3.2, 0, '#3a1cc4');
+  for (const s of [-1, 1]) solid(s*9.4, -30, 1.8, 1.8, 14);
+  put('arch', 0, 0, -30, 1.8);
+  sign('AT6 MALL', 0, 12.6, -28.4, 11.4, 2.4, 0, '#5a2bd6');
 
   let n = 0;
   const shop = (x, z, ry) => {
@@ -101,41 +108,29 @@ export function buildWorld(r, withSigns = true) {
   }
 
   // Prize machine
-  add('box', 0, 2, -58, 4, 4, 2.4, [0.45,0.12,0.7], MAT.metal, 0.9);
-  add('box', 0, 2.5, -56.75, 3.2, 1.6, 0.1, [0.15,0.7,1], MAT.glow);
-  add('dome', 0, 4, -58, 3.6, 3, 2.4, [1,0.7,0.15], MAT.metal, 1);
-  for (let i = -3; i <= 3; i++) add('sphere', i*0.55, 3.65, -56.75, 0.25, 0.25, 0.2, [1,0.8,0.2], MAT.glow);
-  sign('LUCKY MOON', 0, 6.2, -56.8, 6, 1.2, 0, '#7a1070', '#ffe27a');
-  solid(0, -58, 4, 2.4);
+  put('lucky', 0, 0, -58, 1.5);
+  solid(0, -58, 4, 2.4, 6);
   spots.push({ x: 0, z: -54.5, r: 3, type: 'prize' });
 
-  // Palms, planters and lamps along the plaza
-  const palm = (x, z) => {
-    add('box', x, 0.4, z, 2.6, 0.8, 2.6, silver, MAT.metal, 0.6);
-    for (let i = 0; i < 8; i++) add('cyl', x + i*i*0.012, 1 + i*0.6, z, 0.42 - i*0.02, 0.65, 0.42 - i*0.02, [0.32,0.2,0.1]);
-    for (let i = 0; i < 9; i++) { const a = i/9*6.283;
-      add('sphere', x + 0.75 + Math.cos(a)*1.3, 5.4, z + Math.sin(a)*1.3, 3, 0.18, 0.6, [0.07,0.38,0.16], MAT.plain, 0.3, -a, 0, -0.3); }
-    solid(x, z, 2.6, 2.6, 1);
-  };
-  for (const z of [-18, 4, 26, 48]) for (const s of [-1, 1]) palm(s*16, z);
-  for (const z of [-7, 15, 37]) for (const s of [-1, 1]) {
-    add('cyl', s*13, 2.5, z, 0.22, 5, 0.22, silver, MAT.metal, 0.8);
-    add('sphere', s*13, 5.2, z, 0.8, 0.8, 0.8, [0.45,0.65,1], MAT.glow); solid(s*13, z, 0.4, 0.4);
+  // Boulevard palms and street lamps
+  for (let z = 48; z >= -18; z -= 11) for (const s of [-1, 1]) { put('palm', s*9.5, 0, z, 1, s*z); solid(s*9.5, z, 1.8, 1.8, 1); }
+  for (let z = 43; z >= -23; z -= 11) for (const s of [-1, 1]) { put('lamp', s*5.8, 0, z); solid(s*5.8, z, 0.5, 0.5, 6); }
+  // Neighbourhood cottages
+  for (const [x, z, ry] of [[-20,-14,1], [20,-14,-1], [-20,58,1], [20,58,-1], [-20,74,1], [20,74,-1]]) {
+    put('cottage', x, 0, z, 1, ry*Math.PI/2); solid(x, z, 8.2, 8.2, 6);
   }
-  // Glow strips leading to the mall
-  for (const s of [-1, 1]) add('box', s*9, 0.04, 12, 0.3, 0.06, 80, blue, MAT.glow);
 
   // Vehicle centre and job board
   add('box', -40, 0.05, 14, 30, 0.1, 52, [0.12,0.14,0.22], MAT.tiles, 0.9);
   sign('VEHICLE CENTRE', -53, 6, 14, 24, 2.6, Math.PI/2, '#0d2a7a');
   for (const z of [3, 25]) add('cyl', -53.2, 3, z, 0.3, 6, 0.3, silver, MAT.metal);
-  add('box', -10, 1.6, 30, 3.6, 2.2, 0.3, [0.1,0.55,0.45], MAT.metal, 0.6);
-  add('cyl', -10, 0.4, 30, 0.3, 0.8, 0.3, silver, MAT.metal);
-  sign('JOBS', -10, 1.8, 30.17, 3, 1.1, 0, '#0b4a3c');
-  solid(-10, 30, 3.6, 0.5, 3);
-  spots.push({ x: -10, z: 31.8, r: 2.5, type: 'jobs' });
-  sign('LUXURY LIVING ON THE MOON', 28, 8, -12, 18, 3, -0.35, '#2b1f66');
-  add('cyl', 28, 3.2, -12.3, 0.5, 6.5, 0.5, silver, MAT.metal); solid(28, -12, 1, 1, 7);
+  add('box', -14, 1.6, 30, 3.6, 2.2, 0.3, [0.1,0.55,0.45], MAT.metal, 0.6);
+  add('cyl', -14, 0.4, 30, 0.3, 0.8, 0.3, silver, MAT.metal);
+  sign('JOBS', -14, 1.8, 30.17, 3, 1.1, 0, '#0b4a3c');
+  solid(-14, 30, 3.6, 0.5, 3);
+  spots.push({ x: -14, z: 31.8, r: 2.5, type: 'jobs' });
+  sign('LUXURY LIVING ON THE MOON', 34, 9, -20, 18, 3, -0.35, '#2b1f66');
+  add('cyl', 34, 3.7, -20.3, 0.5, 7.5, 0.5, silver, MAT.metal); solid(34, -20, 1, 1, 7);
   return { solids, spots };
 }
 

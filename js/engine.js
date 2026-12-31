@@ -31,7 +31,8 @@ export const M = {
 };
 
 // Material kinds used by the shader
-export const MAT = { plain: 0, windows: 1, tiles: 2, moon: 3, glow: 4, metal: 5 };
+export const MAT = { plain: 0, windows: 1, tiles: 2, moon: 3, glow: 4, metal: 5, model: 6 };
+const MAX_JOINTS = 24;
 
 function geometry() {
   const box = [], tri = (arr, p, n) => { for (let i = 0; i < 3; i++) arr.push(...p[i], ...n[i]); };
@@ -73,17 +74,31 @@ function geometry() {
 const SCENE_VS = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec3 n;
 layout(location=2) in mat4 m; layout(location=6) in vec3 col; layout(location=7) in vec2 mat;
+layout(location=8) in vec4 vc; layout(location=9) in vec3 vm; layout(location=10) in vec2 vuv;
 uniform mat4 vp, lvp;
-out vec3 wp, wn, c; out vec2 mt; out vec4 lp;
+out vec3 wp, wn, c, ex; out vec2 mt, uv; out vec4 lp;
 void main(){
   vec4 w = m*vec4(p,1.); wp = w.xyz;
   vec3 s = vec3(dot(m[0].xyz,m[0].xyz), dot(m[1].xyz,m[1].xyz), dot(m[2].xyz,m[2].xyz));
-  wn = mat3(m)*(n/s); c = col; mt = mat; lp = lvp*w; gl_Position = vp*w;
+  wn = mat3(m)*(n/s); c = col; mt = mat; lp = lvp*w; gl_Position = vp*w; ex = vec3(0.); uv = vuv;
+  if(int(mat.x+.5)==6){ c = vc.rgb*col; mt.y = vm.x; ex = vec3(vc.a, vm.y, vm.z); }
+}`;
+const SKIN_VS = `#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec3 n;
+layout(location=8) in vec4 vc; layout(location=9) in vec3 vm; layout(location=10) in vec2 vuv;
+layout(location=11) in vec4 jn; layout(location=12) in vec4 wt;
+uniform mat4 vp, lvp, model, joints[${MAX_JOINTS}]; uniform vec3 tint;
+out vec3 wp, wn, c, ex; out vec2 mt, uv; out vec4 lp;
+void main(){
+  mat4 s = wt.x*joints[int(jn.x)] + wt.y*joints[int(jn.y)] + wt.z*joints[int(jn.z)] + wt.w*joints[int(jn.w)];
+  mat4 m = model*s; vec4 w = m*vec4(p,1.); wp = w.xyz; wn = normalize(mat3(m)*n);
+  c = vm.z>1.5 ? vc.rgb*tint : vc.rgb; mt = vec2(6., vm.x); ex = vec3(vc.a, vm.y, 0.); uv = vuv;
+  lp = lvp*w; gl_Position = vp*w;
 }`;
 const SCENE_FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
-in vec3 wp, wn, c; in vec2 mt; in vec4 lp;
-uniform vec3 eye, sun; uniform sampler2DShadow sm;
+in vec3 wp, wn, c, ex; in vec2 mt, uv; in vec4 lp;
+uniform vec3 eye, sun; uniform sampler2DShadow sm; uniform sampler2D albedo;
 out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -91,6 +106,10 @@ float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
 void main(){
   vec3 N = normalize(wn), V = normalize(eye-wp), base = c, glow = vec3(0.);
   int k = int(mt.x+.5); float gloss = mt.y;
+  if(k==6){
+    if(!gl_FrontFacing) N = -N;
+    if(ex.z>.5 && ex.z<1.5){ base = texture(albedo, uv).rgb; glow = max(base - .22, 0.)*.9; gloss = .5; }
+  }
   if(k==1 && abs(N.y)<.5){
     float u = abs(N.x)>abs(N.z) ? wp.z : wp.x;
     vec2 g = vec2(u/1.6, wp.y/2.2), f = fract(g);
@@ -118,6 +137,12 @@ void main(){
   lit += vec3(.25,.4,.85)*fr*gloss*.7;
   if(k==5) lit += base*(.25+.5*max(reflect(-V,N).y,0.));
   if(k==4) lit = c*1.7;
+  if(k==6){
+    if(ex.y>.5) lit += base*(.2+.5*max(reflect(-V,N).y,0.));
+    if(ex.x>0.) lit = c*(1.+ex.x);
+    // soft reflection of the city on polished paving
+    if(N.y>.9 && wp.y<.2) lit += vec3(.3,.45,.9)*gloss*(.04+.35*pow(1.-max(V.y,0.),4.));
+  }
   lit += glow;
   float fog = 1.-exp(-pow(length(eye-wp)/520.,2.));
   o = vec4(mix(lit, vec3(.035,.045,.11), fog), 1.);
@@ -197,6 +222,7 @@ export class Renderer {
       return { p, u };
     };
     this.scene = prog(SCENE_VS, SCENE_FS); this.depth = prog(SCENE_VS, DEPTH_FS);
+    this.skin = prog(SKIN_VS, SCENE_FS); this.skinDepth = prog(SKIN_VS, DEPTH_FS);
     this.sky = prog(QUAD_VS, SKY_FS); this.blur = prog(QUAD_VS, BLUR_FS);
     this.final = prog(QUAD_VS, FINAL_FS); this.sign = prog(SIGN_VS, SIGN_FS);
     this.meshes = {};
@@ -207,6 +233,8 @@ export class Renderer {
     }
     this.empty = gl.createVertexArray();
     this.signs = [];
+    this.skins = {}; this.actors = [];
+    this.albedo = this.texture(new ImageData(new Uint8ClampedArray([128,128,128,255]), 1, 1));
     this.smSize = lowQuality ? 1024 : 2048;
     this.shadowTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
@@ -219,11 +247,50 @@ export class Renderer {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
   }
 
-  instanceSet(vbo) {
+  texture(image) {
+    const gl = this.gl, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return tex;
+  }
+  modelAttributes(stride) {
+    const gl = this.gl;
+    for (const [loc, n, off] of [[0,3,0],[1,3,3],[8,4,6],[9,3,10],[10,2,13], ...(stride > 15 ? [[11,4,15],[12,4,19]] : [])]) {
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, stride*4, off*4);
+    }
+  }
+  // A static piece from a .glb file; drawn with add(set, name, matrix, [1,1,1], MAT.model)
+  addModel(name, data, shadow = true) {
+    const gl = this.gl, vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    this.meshes[name] = { count: data.length/15, shadow, fixed: this.instanceSet(vbo, true), moving: this.instanceSet(vbo, true) };
+  }
+  addSkin(name, data) {
+    const gl = this.gl, vao = gl.createVertexArray(), vbo = gl.createBuffer();
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    this.modelAttributes(23); gl.bindVertexArray(null);
+    this.skins[name] = { vao, count: data.length/23 };
+  }
+  drawActors(prog, vp, lvp) {
+    const gl = this.gl;
+    gl.useProgram(prog.p);
+    gl.uniformMatrix4fv(prog.u.vp, false, vp); gl.uniformMatrix4fv(prog.u.lvp, false, lvp);
+    for (const { actor, matrix } of this.actors) {
+      const skin = this.skins[actor.skin];
+      gl.uniformMatrix4fv(prog.u.model, false, matrix);
+      gl.uniformMatrix4fv(prog.u['joints[0]'], false, actor.joints);
+      if (prog.u.tint) gl.uniform3fv(prog.u.tint, actor.tint);
+      gl.bindVertexArray(skin.vao); gl.drawArrays(gl.TRIANGLES, 0, skin.count);
+    }
+  }
+
+  instanceSet(vbo, model = false) {
     const gl = this.gl, vao = gl.createVertexArray(), ibo = gl.createBuffer();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    for (const [loc, off] of [[0, 0], [1, 12]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off); }
+    if (model) this.modelAttributes(15);
+    else for (const [loc, off] of [[0, 0], [1, 12]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, off); }
     gl.bindBuffer(gl.ARRAY_BUFFER, ibo);
     const layout = [[2,4,0],[3,4,16],[4,4,32],[5,4,48],[6,3,64],[7,2,76]];
     for (const [loc, n, off] of layout) {
@@ -303,7 +370,7 @@ export class Renderer {
     gl.uniformMatrix4fv(prog.u.vp, false, vp);
     if (prog.u.lvp) gl.uniformMatrix4fv(prog.u.lvp, false, lvp);
     for (const m of Object.values(this.meshes)) for (const set of [m.fixed, m.moving]) {
-      if (!set.count) continue;
+      if (!set.count || (prog === this.depth && m.shadow === false)) continue;
       gl.bindVertexArray(set.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, m.count, set.count);
     }
   }
@@ -321,13 +388,20 @@ export class Renderer {
     gl.viewport(0, 0, this.smSize, this.smSize); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
     this.drawMeshes(this.depth, lvp, lvp);
+    this.drawActors(this.skinDepth, lvp, lvp);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.main.ms);
     gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.useProgram(this.scene.p);
     gl.uniform3fv(this.scene.u.eye, eye); gl.uniform3fv(this.scene.u.sun, sun); gl.uniform1i(this.scene.u.sm, 0);
+    gl.uniform1i(this.scene.u.albedo, 2);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.albedo); gl.activeTexture(gl.TEXTURE0);
     this.drawMeshes(this.scene, vp, lvp);
+    gl.useProgram(this.skin.p);
+    gl.uniform3fv(this.skin.u.eye, eye); gl.uniform3fv(this.skin.u.sun, sun);
+    gl.uniform1i(this.skin.u.sm, 0); gl.uniform1i(this.skin.u.albedo, 2);
+    this.drawActors(this.skin, vp, lvp);
     gl.bindVertexArray(this.empty);
     gl.useProgram(this.sign.p); gl.uniformMatrix4fv(this.sign.u.vp, false, vp);
     for (const s of this.signs) {

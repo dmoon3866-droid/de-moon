@@ -14,6 +14,13 @@ Earn Gold, shop at AT6 Mall, collect vehicles, furnish bigger homes, adopt Bella
 - Food and energy; Bella the calico cat (white, brown, black) who follows you
 - Delivery jobs, goals, baskets; progress saved on the device
 
+## Added in version 0.2
+- Animated boy and girl models (idle, walk, run, jump, interact, wave)
+- Plaza models: tiled paving and glowing path, mall arch, towers, palms, lamps,
+  cottages, Lucky Moon machine and lunar terrain
+
+The girl model has a ponytail and no hijab yet; that needs a new model or an add-on piece.
+
 ## Changes made to the original ideas
 | Idea | Change | Why |
 |---|---|---|

@@ -1,6 +1,8 @@
 import { Renderer, MAT } from './engine.js';
-import { buildWorld, buildHome, HOME_PLOTS, DROPS } from './world.js';
-import { person, cat, vehicle, placer } from './models.js';
+import { buildWorld, buildHome, loadPlaza, HOME_PLOTS, DROPS } from './world.js';
+import { loadGLB, Character, Actor } from './gltf.js';
+import { M } from './engine.js';
+import { cat, vehicle, placer } from './models.js';
 import { newState, buy, eat, spin } from './economy.js';
 import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS } from './data.js';
 
@@ -15,6 +17,17 @@ const low = matchMedia('(pointer: coarse)').matches;
 let r;
 try { r = new Renderer($('gl'), low); }
 catch (e) { $('start').innerHTML = `<div class="panel"><p>Sorry, the 3D engine could not start: ${e.message}</p></div>`; throw e; }
+
+// Load the 3D assets before building the city
+$('play').disabled = true; const playLabel = $('play').textContent; $('play').textContent = 'Loading…';
+let plazaGLB, maleGLB, femaleGLB;
+try {
+  [plazaGLB, maleGLB, femaleGLB] = await Promise.all(['de_moon_plaza_scene', 'demoon_male', 'demoon_female'].map(n => loadGLB(`assets/${n}.glb`)));
+} catch (e) { $('play').textContent = 'Could not load. Check the connection and reopen.'; throw e; }
+loadPlaza(r, plazaGLB);
+const people = { boy: new Character(maleGLB), girl: new Character(femaleGLB) };
+for (const [name, c] of Object.entries(people)) r.addSkin(name, c.data);
+$('play').disabled = false; $('play').textContent = playLabel;
 
 const { solids, spots } = buildWorld(r);
 let homeWalls = [];
@@ -40,7 +53,7 @@ rebuildStatic();
 
 const player = { x: 0, z: 34, y: 0, vy: 0, ry: Math.PI, phase: 0, move: 0, riding: null };
 const pet = { x: 2, z: 35, ry: Math.PI, phase: 0 };
-const cam = { yaw: 0, pitch: 0.24, dist: 8.5 };
+const cam = { yaw: 0, pitch: 0.24, dist: 7 };
 const keys = {}, stick = { x: 0, y: 0, id: null };
 let running = false, playing = false, job = null, shot = null, cooldown = 0;
 const ball = { x: 24, z: -100, y: 0.45, vx: 0, vz: 0, spin: 0 };
@@ -48,13 +61,18 @@ const ball = { x: 24, z: -100, y: 0.45, vx: 0, vz: 0, spin: 0 };
 // Parked vehicles at the Vehicle Centre
 const parked = VEHICLES.map((v, i) => ({ v, x: i % 2 ? -46 : -34, z: -8 + Math.floor(i/2)*8.5 }));
 // People strolling around
-const walkers = Array.from({ length: low ? 12 : 22 }, (_, i) => ({
-  lane: [-11.5, -5, 5.5, 11.5, -58, 56][i % 6], z: -130 + (i*37) % 180, dir: i % 2 ? 1 : -1, speed: 1.1 + (i % 5)*0.18,
-  look: { suit: [[0.75,0.78,0.86],[0.12,0.14,0.3],[0.55,0.1,0.2],[0.1,0.4,0.4],[0.85,0.85,0.88]][i % 5], hijab: i % 4 === 1 ? [0.85,0.87,0.95] : null, dress: i % 4 === 1 },
+const walkers = Array.from({ length: low ? 8 : 18 }, (_, i) => ({
+  lane: [-13.5, -3, 3, 13.5, -58, 56][i % 6], z: -130 + (i*37) % 180, dir: i % 2 ? 1 : -1, speed: 1.1 + (i % 5)*0.18,
+  actor: new Actor(i % 2 ? 'girl' : 'boy', people[i % 2 ? 'girl' : 'boy'],
+    [[1,1,1],[0.25,0.3,0.55],[0.85,0.2,0.3],[0.2,0.6,0.65],[0.95,0.8,0.45]][i % 5]),
 }));
-const myLook = () => state.look === 'girl'
-  ? { suit: [0.76,0.8,0.9], hijab: [0.86,0.88,0.95], dress: true }
-  : { suit: [0.76,0.8,0.9] };
+let me = null, oneShot = null;                  // the player's animated model; a short gesture
+function myActor() {
+  const look = state?.look ?? document.querySelector('[name=look]:checked').value;
+  if (me?.skin !== look) me = new Actor(look, people[look]);
+  return me;
+}
+const gesture = name => { oneShot = { name, left: people.boy.clips[name].length }; };
 
 // ---------- UI ----------
 let toastTimer;
@@ -168,7 +186,8 @@ function nearest() {
   }
   return null;
 }
-const interact = () => { if (playing && $('modal').hidden) nearest()?.run(); hud(); };
+const interact = () => { if (playing && $('modal').hidden) { if (!player.riding) gesture('Interact'); nearest()?.run(); } hud(); };
+const wave = () => { if (playing && !player.riding && $('modal').hidden) gesture('Wave'); };
 const jump = () => { if (player.y === 0 && !player.riding) player.vy = 6; };
 
 // ---------- Input ----------
@@ -180,6 +199,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); jump(); }
   if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyG') wave();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('blur', stopInput);
@@ -202,7 +222,7 @@ $('gl').addEventListener('pointermove', e => {
 });
 for (const ev of ['pointerup', 'pointercancel']) $('gl').addEventListener(ev, () => drag = null);
 addEventListener('wheel', e => { if ($('modal').hidden) cam.dist = Math.min(18, Math.max(4, cam.dist + e.deltaY*0.01)); }, { passive: true });
-$('jump').onclick = jump; $('act').onclick = interact;
+$('wave').onclick = wave; $('jump').onclick = jump; $('act').onclick = interact;
 $('run').onclick = () => { running = !running; $('run').classList.toggle('on', running); };
 
 function begin() {
@@ -238,7 +258,8 @@ function update(dt) {
   let iy = stick.y + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
   const mag = Math.min(1, Math.hypot(ix, iy));
   const sprint = (running || keys.ShiftLeft || keys.ShiftRight) && state.energy > 0;
-  const speed = player.riding ? player.riding.speed : sprint ? 10 : 5;
+  player.sprinting = sprint;
+  const speed = player.riding ? player.riding.speed : sprint ? 8.5 : 4;
   player.move = mag;
   if (mag > 0.08) {
     const a = Math.atan2(ix, iy) + cam.yaw;
@@ -295,15 +316,32 @@ function label(i, text, x, y, z) {
   el.hidden = !p || p[2] > 45;
   if (!el.hidden) { el.textContent = text; el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px'; }
 }
-function draw(t) {
-  const me = state ? myLook() : { suit: [0.76,0.8,0.9] };
+function draw(t, dt) {
+  const self = myActor();
+  r.actors.length = 0;
+  const show = (actor, x, y, z, ry) => r.actors.push({ actor, matrix: M.trs(x, y, z, 1, 1, 1, ry) });
   if (player.riding) {
     const v = player.riding;
     vehicle(r, 'moving', player.x, 0, player.z, player.ry, v, player.phase);
-    if (v.type === 'bike' || v.type === 'horse') person(r, 'moving', player.x, v.type === 'horse' ? 0.75 : 0.05, player.z, player.ry, me, 0, 0, true);
-  } else person(r, 'moving', player.x, player.y, player.z, player.ry, me, player.phase, player.move);
+    if (v.type === 'bike' || v.type === 'horse') {
+      self.animate('Idle', dt, 1, false, { LeftUpLeg: [-1.3, 0.4], RightUpLeg: [-1.3, -0.4], LeftLeg: 1.3, RightLeg: 1.3 });
+      show(self, player.x, v.type === 'horse' ? 0.78 : 0.18, player.z, player.ry);
+    }
+  } else {
+    const moving = player.move > 0.08, fast = moving && player.sprinting;
+    if (oneShot && ((oneShot.left -= dt) <= 0 || moving)) oneShot = null;
+    if (player.y > 0.05) self.animate('Jump', dt, 1, true);
+    else if (moving) self.animate(fast ? 'Run' : 'Walk', dt, fast ? 1.25 : 2*Math.max(0.6, player.move));
+    else if (oneShot) self.animate(oneShot.name, dt, 1, true);
+    else self.animate('Idle', dt);
+    show(self, player.x, player.y, player.z, player.ry);
+  }
   parked.forEach(p => { if (player.riding?.id !== p.v.id) vehicle(r, 'moving', p.x, 0.1, p.z, p.x < -40 ? Math.PI/2 : -Math.PI/2, p.v); });
-  for (const w of walkers) person(r, 'moving', w.lane, 0, w.z, w.dir > 0 ? 0 : Math.PI, w.look, t*w.speed*2.8, 0.8);
+  for (const w of walkers) {
+    if (Math.hypot(w.lane - player.x, w.z - player.z) > 75) continue;   // skip far-away people
+    w.actor.animate('Walk', dt, w.speed/1.4);
+    show(w.actor, w.lane, 0, w.z, w.dir > 0 ? 0 : Math.PI);
+  }
   const hasPet = state?.owned.includes('bella');
   if (hasPet) cat(r, 'moving', pet.x, 0, pet.z, pet.ry, pet.phase);
   else cat(r, 'moving', 4, 0, 27, 0.4, t*1.5);                  // Bella waits to be adopted
@@ -319,7 +357,7 @@ function draw(t) {
   if (job) placer(r, 'moving', job.x, 0, job.z, 0)('cyl', 0, 30, 0, 1.2, 60, 1.2, [0.1,0.95,0.5], MAT.glow);
   r.upload('moving');
 
-  const target = [player.x, 2.1 + player.y*0.5, player.z];
+  const target = [player.x, 1.7 + player.y*0.5, player.z];
   let dist = cam.dist + (player.riding ? 3 : 0);
   if (!playing) { cam.yaw = Math.sin(t*0.1)*0.35; dist = 17; }
   const dir = [Math.sin(cam.yaw)*Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw)*Math.cos(cam.pitch)];
@@ -332,7 +370,7 @@ function draw(t) {
   r.render(target.map((v, i) => v + dir[i]*dist), target, [player.x, 0, player.z]);
 
   let i = 0;
-  label(i++, state ? `👑 ${state.name}` : '', player.x, player.y + 2.7, player.z);
+  label(i++, state ? `👑 ${state.name}` : '', player.x, player.y + 2.15, player.z);
   label(i++, hasPet ? '🐾 Bella' : '🐾 Bella (Pet Paradise)', hasPet ? pet.x : 4, 1.3, hasPet ? pet.z : 27);
   for (const p of parked) label(i++, p.v.name, p.x, 2.7, p.z);
   for (const h of HOUSES) label(i++, state?.owned.includes(h.id) ? `🏠 ${h.name}` : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
@@ -355,7 +393,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last)/1000); last = now;
   if (playing && $('modal').hidden) update(dt);
-  draw(now/1000);
+  draw(now/1000, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

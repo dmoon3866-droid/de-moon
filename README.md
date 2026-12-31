@@ -16,12 +16,15 @@ Then open the page on the phone and choose "Add to Home Screen" / "Install app".
 | Look around | Drag, mouse wheel to zoom | Drag |
 | Run / Jump | Shift / Space | Buttons |
 | Interact | E | Hand button |
+| Wave | G | Wave button (wider screens) |
 
 ## Code
 - `js/data.js` — prices, odds, rewards (edit here)
 - `js/economy.js` — game rules, tested with `node --test tests/*.mjs`
 - `js/world.js`, `js/models.js` — the city, people, vehicles, Bella
 - `js/engine.js` — small WebGL2 renderer, no external libraries
+- `js/gltf.js` — loads the `.glb` models and plays their animations
+- `assets/` — boy and girl characters, Moon plaza pieces
 - `js/game.js` — controls, screens, saving
 
 Plan and design: [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md)
