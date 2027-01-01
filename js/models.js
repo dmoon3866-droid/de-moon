@@ -111,10 +111,10 @@ export function vehicle(r, set, x, y, z, ry, v, spin = 0) {
 }
 
 export function house(r, set, x, z, id, color) {
-  const size = { starter: [10, 8, 4], cottage: [13, 10, 4.5], mansion: [18, 13, 7], palace: [26, 18, 11] }[id];
+  const size = { starter: [10, 8, 4], cottage: [13, 10, 4.5], mansion: [18, 13, 7], palace: [26, 18, 11], crater: [13, 10, 5], cliff: [12, 11, 6] }[id];
   const [w, d, h] = size, walls = [];
   const P = placer(r, set, x, 0, z, 0);
-  const trim = id === 'palace' ? [0.95,0.72,0.2] : [0.82,0.85,0.92];
+  const trim = id === 'palace' || id === 'crater' ? [0.95,0.72,0.2] : [0.82,0.85,0.92];
   const wall = (px, pz, sx, sz) => {
     P('box', px, h/2, pz, sx, h, sz, color, id === 'starter' ? MAT.plain : MAT.windows, 0.4);
     P('box', px, h + 0.15, pz, sx + 0.2, 0.3, sz + 0.2, trim, MAT.metal, 0.8);

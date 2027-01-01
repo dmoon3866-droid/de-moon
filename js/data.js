@@ -20,6 +20,8 @@ export const HOUSES = [
   { id: 'cottage', name: 'Moon Cottage', price: 100_000 },
   { id: 'mansion', name: 'Medium Mansion', price: 1_000_000 },
   { id: 'palace', name: 'Grand Mansion', price: 300_000_000 },
+  { id: 'crater', name: 'Crater Rim Villa', price: 2_500_000 },
+  { id: 'cliff', name: 'Cliffside Lodge', price: 5_000_000 },
 ];
 
 export const PETS = [{ id: 'bella', name: 'Bella the cat', price: 5_000_000 }];
@@ -53,4 +55,30 @@ export const REWARDS = { mallQuest: 1_000, delivery: 25_000, goal: 2_000, basket
 export const SHOP_NAMES = [
   'Pizza Planet', 'Burger Orbit', 'Sushi Star', 'Noodle Nova', 'Rice House', 'Chicken Comet', 'Pasta Luna',
   'Sports Outfit', 'Furniture World', 'Pet Paradise', 'Vehicle Centre', 'Moon Estates',
+];
+
+export const DAILY_REWARD = 5_000;
+export const ENERGY_PER_MINUTE = 1;
+
+export const OUTFITS = [
+  { id: 'fit_silver', name: 'Moon Silver', price: 0, tint: [1, 1, 1] },
+  { id: 'fit_blue', name: 'Royal Blue', price: 10_000, tint: [0.25, 0.4, 0.95] },
+  { id: 'fit_ruby', name: 'Ruby Red', price: 10_000, tint: [0.9, 0.15, 0.22] },
+  { id: 'fit_green', name: 'Emerald', price: 10_000, tint: [0.1, 0.65, 0.4] },
+  { id: 'fit_black', name: 'Night Black', price: 25_000, tint: [0.14, 0.14, 0.18] },
+  { id: 'fit_gold', name: 'Royal Gold', price: 1_000_000, tint: [1, 0.76, 0.22] },
+];
+
+const has = (s, list) => list.some(i => s.owned.includes(i.id));
+export const BADGES = [
+  { id: 'mall', icon: '🏬', name: 'Mall Explorer', bonus: 1_000, done: s => s.mallVisited },
+  { id: 'ride', icon: '🛵', name: 'First Ride', bonus: 5_000, done: s => has(s, VEHICLES) },
+  { id: 'job1', icon: '📦', name: 'First Job', bonus: 2_000, done: s => s.stats.jobs >= 1 },
+  { id: 'job10', icon: '🏆', name: 'Ten Jobs Done', bonus: 50_000, done: s => s.stats.jobs >= 10 },
+  { id: 'goal', icon: '⚽', name: 'Perfect Penalties', bonus: 20_000, done: s => s.stats.perfect >= 1 },
+  { id: 'dribble', icon: '🥇', name: 'Dribble Star', bonus: 10_000, done: s => s.stats.dribble > 0 },
+  { id: 'crystal', icon: '💎', name: 'Underground Miner', bonus: 25_000, done: s => s.stats.crystals >= 1 },
+  { id: 'days7', icon: '📅', name: 'Seven Days on the Moon', bonus: 35_000, done: s => s.stats.days >= 7 },
+  { id: 'bella', icon: '🐾', name: "Bella's Friend", bonus: 100_000, done: s => s.owned.includes('bella') },
+  { id: 'homes', icon: '🏰', name: 'Owner of Every Home', bonus: 1_000_000, done: s => HOUSES.every(h => s.owned.includes(h.id)) },
 ];

@@ -1,17 +1,21 @@
 import { Renderer, MAT } from './engine.js';
-import { buildWorld, buildHome, loadPlaza, HOME_PLOTS, DROPS } from './world.js';
+import { buildWorld, buildHome, loadPlaza, HOME_PLOTS, HATCH, CAVE, PILGRIMAGE } from './world.js';
+import * as net from './online.js';
+import { createActivities } from './activities.js';
 import { loadGLB, Character, Actor } from './gltf.js';
 import { M } from './engine.js';
 import { cat, vehicle, placer } from './models.js';
-import { newState, buy, eat, spin } from './economy.js';
-import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS } from './data.js';
+import { newState, buy, eat, spin, upgrade, daily, regen, newBadges, CATALOG } from './economy.js';
+import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS, OUTFITS, BADGES, DAILY_REWARD } from './data.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('en');
 const SAVE = 'demoon-save-v1';
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } catch { return null; } };
 let state = load();
-const save = () => { if (!state) return; try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { /* private mode */ } };
+if (state) upgrade(state);
+let visiting = null;                             // a friend's home being viewed
+const save = (now = false) => { if (!state) return; if (now && net.online()) net.sync().catch(() => {}); try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { /* private mode */ } };
 
 const low = matchMedia('(pointer: coarse)').matches;
 let r;
@@ -35,12 +39,13 @@ function rebuildStatic() {                      // homes appear when owned
   Object.values(r.meshes).forEach(m => m.fixed.data.length = 0);
   buildWorld(r, false);                         // signs only need creating once
   homeWalls = [];
-  for (const h of HOUSES) if (state?.owned.includes(h.id) || h.id === 'starter') {
+  const owned = visiting?.owned ?? state?.owned ?? [];
+  for (const h of HOUSES) if (owned.includes(h.id) || h.id === 'starter') {
     const built = buildHome(r, 'fixed', h.id);
     homeWalls.push(...built.walls);
     const { x, z } = HOME_PLOTS[h.id];
     FURNITURE.forEach((f, i) => {
-      if (!state?.owned.includes(f.id)) return;
+      if (!owned.includes(f.id)) return;
       const P = placer(r, 'fixed', x - built.w/2 + 2 + i*2.2, 0, z - built.d/2 + 1.4, 0);
       P('box', 0, 0.45, 0, 1.6, 0.6, 0.9, f.color, MAT.plain, 0.6);
       P('box', 0, 1, -0.38, 1.6, 0.8, 0.2, f.color, MAT.plain, 0.6);
@@ -55,8 +60,9 @@ const player = { x: 0, z: 34, y: 0, vy: 0, ry: Math.PI, phase: 0, move: 0, ridin
 const pet = { x: 2, z: 35, ry: Math.PI, phase: 0 };
 const cam = { yaw: 0, pitch: 0.24, dist: 7 };
 const keys = {}, stick = { x: 0, y: 0, id: null };
-let running = false, playing = false, job = null, shot = null, cooldown = 0;
+let running = false, playing = false, shot = null, cooldown = 0, dayTime = 60, shopNear = null;
 const ball = { x: 24, z: -100, y: 0.45, vx: 0, vz: 0, spin: 0 };
+const inCave = () => player.x > 300;
 
 // Parked vehicles at the Vehicle Centre
 const parked = VEHICLES.map((v, i) => ({ v, x: i % 2 ? -46 : -34, z: -8 + Math.floor(i/2)*8.5 }));
@@ -74,6 +80,10 @@ function myActor() {
 }
 const gesture = name => { oneShot = { name, left: people.boy.clips[name].length }; };
 
+r.vehicle = (x, z) => vehicle(r, 'moving', x, 0.1, z, 0, VEHICLES.find(v => v.id === 'sedan'));
+const act = createActivities({ player, ball, cam, r, M, people, reward, toast: m => toast(m), get state() { return state; } });
+net.connect(() => state, next => { state = upgrade(next); try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch {} rebuildStatic(); hud(); });
+
 // ---------- UI ----------
 let toastTimer;
 function toast(msg) {
@@ -81,11 +91,19 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 2600);
 }
 function hud() {
-  $('pname').textContent = state.name; $('gold').textContent = fmt(state.gold);
+  if (!state) return;
+  $('pname').textContent = `${state.name} ${BADGES.filter(b => state.badges.includes(b.id)).slice(-4).map(b => b.icon).join('')}`;
+  $('gold').textContent = fmt(state.gold);
   $('energy').style.width = state.energy + '%'; $('energytext').textContent = `${Math.round(state.energy)}/100 energy`;
-  $('quest').innerHTML = job ? `<b>📦 Delivery</b><br>Take the parcel to the green beam<br>Reward: ${fmt(REWARDS.delivery)} Gold`
-    : !state.mallVisited ? `<b>❗ Main Quest</b><br>Visit AT6 Mall (0/1)<br>Reward: ${fmt(REWARDS.mallQuest)} Gold`
-    : `<b>Earn Gold</b><br>Jobs board: deliveries<br>Sports: football and basketball`;
+  const status = act.status();
+  $('quest').textContent = visiting ? `🏠 Visiting ${visiting.name}. Open Friends to go home.`
+    : status || (!state.mallVisited ? `❗ Visit AT6 Mall. Reward: ${fmt(REWARDS.mallQuest)} Gold` : 'Earn Gold: jobs board, sports, underground');
+}
+function reward(gold, msg) {
+  state.gold += gold; toast(`${msg}  +${fmt(gold)} Gold`); celebrate(); save(true); hud();
+}
+function celebrate() {
+  for (const b of newBadges(state)) setTimeout(() => toast(`${b.icon} Badge: ${b.name}  +${fmt(b.bonus)} Gold`), 2700);
 }
 function modal(title, rows) {
   $('mtitle').textContent = title; $('mbody').replaceChildren();
@@ -94,6 +112,8 @@ function modal(title, rows) {
     const text = document.createElement('span'); text.textContent = row.text;
     if (row.sub) { const s = document.createElement('small'); s.textContent = row.sub; text.append(s); }
     div.append(text);
+    if (row.input) { const i = document.createElement('input'); i.id = row.input; i.placeholder = row.hint ?? ''; i.maxLength = 40;
+      i.autocomplete = 'off'; if (row.secret) { i.type = 'password'; i.inputMode = 'numeric'; } div.append(i); }
     if (row.label) {
       const b = document.createElement('button'); b.textContent = row.label; b.disabled = !!row.off;
       b.onclick = row.run; div.append(b);
@@ -103,13 +123,23 @@ function modal(title, rows) {
   $('modal').hidden = false; stopInput();
 }
 const close = () => $('modal').hidden = true;
+function cards(title, list) {
+  modal(title, []);
+  const grid = document.createElement('div'); grid.className = 'grid';
+  for (const c of list) {
+    const b = document.createElement('button'); b.textContent = c.icon; b.disabled = !!c.off; b.onclick = c.run;
+    for (const line of [c.name, c.sub]) { const s = document.createElement('small'); s.textContent = line; b.append(s); }
+    grid.append(b);
+  }
+  $('mbody').append(grid);
+}
 $('close').onclick = close;
 
 function purchase(item, again) {
   // Big purchases ask first
   modal(`Buy ${item.name}?`, [
     { text: `Price: ${fmt(item.price)} Gold`, label: 'Yes, buy', run: () => {
-      const res = buy(state, item.id); toast(res.msg); save(); hud(); if (res.ok) rebuildStatic(); again(); } },
+      const res = buy(state, item.id); toast(res.msg); if (res.ok) { celebrate(); rebuildStatic(); } save(true); hud(); again(); } },
     { text: 'Keep my Gold', label: 'No', run: again },
   ]);
 }
@@ -120,37 +150,101 @@ const itemRows = (list, again, extra = () => null) => list.map(item => {
     run: own ? extra(item)?.run : () => purchase(item, again) };
 });
 const ride = item => ({ label: 'Ride', run: () => { startRide(item); close(); } });
+const ICONS = { rice: '🍚', noodles: '🍜', chicken: '🍗', pasta: '🍝', burger: '🍔', pizza: '🍕', sushi: '🍣' };
 const shops = {
-  food: () => modal('Food court', FOOD.map(f => ({ text: f.name, sub: `${f.price} Gold  •  +${f.energy} energy`, label: 'Eat',
-    run: () => { toast(eat(state, f.id).msg); save(); hud(); } }))),
+  food: (name = 'Food court') => cards(`${name}: what would you like?`, FOOD.map(f => ({ icon: ICONS[f.id], name: f.name,
+    sub: `${f.price} Gold · +${f.energy}`, run: () => { toast(eat(state, f.id).msg); save(true); hud(); } }))),
   vehicles: () => modal('Vehicle Centre', itemRows(VEHICLES, shops.vehicles, ride)),
   homes: () => modal('Moon Estates', itemRows(HOUSES.slice(1), shops.homes)),
   furniture: () => modal('Furniture World', itemRows(FURNITURE, shops.furniture)),
   pets: () => modal('Pet Paradise', itemRows(PETS, shops.pets)),
-  all: () => modal('Shop', [['🍕 Food', 'food'], ['🚗 Vehicles', 'vehicles'], ['🏠 Houses', 'homes'], ['🛋️ Furniture', 'furniture'], ['🐾 Pets', 'pets']]
-    .map(([text, k]) => ({ text, label: 'Open', run: shops[k] }))),
+  outfits: () => modal('Sports Outfit', itemRows(OUTFITS, shops.outfits, o => state.outfit === o.id ? null
+    : { label: 'Wear', run: () => { state.outfit = o.id; save(true); shops.outfits(); } })),
+  all: () => modal('Shop', [['🍕 Food', 'food'], ['👕 Outfits', 'outfits'], ['🚗 Vehicles', 'vehicles'], ['🏠 Houses', 'homes'], ['🛋️ Furniture', 'furniture'], ['🐾 Pets', 'pets']]
+    .map(([text, k]) => ({ text, label: 'Open', run: () => shops[k]() }))),
 };
-const shopFor = name => ({ 'Furniture World': 'furniture', 'Pet Paradise': 'pets', 'Vehicle Centre': 'vehicles', 'Moon Estates': 'homes', 'Sports Outfit': 'all' }[name] ?? 'food');
+const shopFor = name => ({ 'Furniture World': 'furniture', 'Pet Paradise': 'pets', 'Vehicle Centre': 'vehicles', 'Moon Estates': 'homes', 'Sports Outfit': 'outfits' }[name] ?? 'food');
+
+function jobsBoard() {
+  cards('Jobs board', act.jobs.map(j => ({ icon: j.icon, name: j.name, sub: j.info, off: j.need && !j.need(),
+    run: () => { j.start(); close(); hud(); } })));
+}
+
+// ---------- Friends (online) ----------
+const value = id => $(id)?.value.trim() ?? '';
+const attempt = async (work, after) => {
+  try { const res = await work(); await after?.(res); } catch (e) { toast(e.message); }
+};
+function friendsSetup() {
+  modal('Play with friends (parent)', [
+    { text: 'For a parent to set up', sub: 'Saves progress online and lets you approve friends. Only the nickname is shared.' },
+    { text: 'Choose a parent PIN', input: 'pin', hint: '4 to 8 digits', secret: true },
+    { text: 'Create online account', label: 'Create', run: () => attempt(() => net.register(state.name.replace(/[^A-Za-z0-9 _]/g, '').slice(0, 14) || 'Moon Player', value('pin')), friends) },
+    { text: 'Already have an account?', input: 'key', hint: 'account key' },
+    { text: 'Use it on this device', sub: 'Replaces the progress on this device', label: 'Restore',
+      run: () => attempt(() => net.restore(value('key')), () => { save(); location.reload(); }) },
+  ]);
+}
+function friends() {
+  if (visiting) return modal('Friends', [{ text: `You are visiting ${visiting.name}`, label: 'Go home', run: goHome }]);
+  if (!net.online()) return friendsSetup();
+  modal('Friends', [{ text: 'Loading…' }]);
+  attempt(net.social, data => {
+    if ($('modal').hidden) return;
+    const gifts = data.gifts.reduce((a, g) => a + g.amount, 0);
+    modal('Friends', [
+      { text: `Your friend code: ${data.friend_code}` },
+      ...(gifts ? [{ text: `🎁 ${data.gifts.map(g => g.name).join(', ')} sent you ${fmt(gifts)} Gold`, label: 'Open',
+        run: () => attempt(net.claimGifts, () => { toast('Gift received!'); hud(); friends(); }) }] : []),
+      ...data.requests.flatMap(q => [
+        { text: `${q.name} wants to be your friend`, sub: 'Parent: type your PIN, then choose', input: `pin_${q.id}`, secret: true, hint: 'PIN' },
+        { text: '', label: 'Accept', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, true), friends) },
+        { text: '', label: 'Decline', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, false), friends) }]),
+      ...data.friends.map(f => ({ text: `👤 ${f.name}`, label: 'Choose', run: () => friend(f) })),
+      ...data.messages.map(m => ({ text: `💬 ${m.name}: ${net.PHRASES[m.phrase]}` })),
+      { text: "Friend's code", input: 'code', hint: '8 letters/numbers' },
+      { text: 'Parent PIN', input: 'pin', secret: true, hint: 'PIN' },
+      { text: 'Send a friend request', label: 'Send', run: () => attempt(() => net.requestFriend(value('pin'), value('code')),
+        () => { toast('Request sent'); friends(); }) },
+      { text: 'Account key for your other device', sub: 'Keep it private, like a password', label: 'Show',
+        run: () => modal('Account key', [{ text: net.online().secret }, { text: 'Back', label: 'Back', run: friends }]) },
+    ]);
+  });
+}
+function friend(f) {
+  modal(f.name, [
+    { text: 'Visit their home', label: 'Visit', run: () => attempt(() => net.visit(f.id), data => {
+      visiting = data; act.stop(); player.riding = null; rebuildStatic();
+      Object.assign(player, { x: HOME_PLOTS.starter.x, z: HOME_PLOTS.starter.z + 10, ry: Math.PI }); close(); hud(); }) },
+    ...net.GIFT_SIZES.map(n => ({ text: `🎁 Gift ${fmt(n)} Gold`, label: 'Gift', off: state.gold < n, run: () => modal('Are you sure?', [
+      { text: `Give ${fmt(n)} Gold to ${f.name}?`, label: 'Yes, give', run: () => attempt(() => net.sendGift(f.id, n), () => { toast('Gift sent!'); hud(); friend(f); }) },
+      { text: 'Keep my Gold', label: 'No', run: () => friend(f) }]) })),
+    ...net.PHRASES.map((p, i) => ({ text: p, label: 'Say', run: () => attempt(() => net.say(f.id, i), () => toast('Sent')) })),
+  ]);
+}
+function goHome() { visiting = null; rebuildStatic(); close(); toast('Welcome home'); hud(); }
 
 function prizeMachine() {
   modal('Lucky Moon machine', [
     { text: `One spin: ${fmt(SPIN_PRICE)} game Gold`, sub: 'Game Gold only. Never real money.', label: 'Spin', off: state.gold < SPIN_PRICE,
-      run: () => { const res = spin(state); toast(res.msg); save(); hud(); if (res.ok) rebuildStatic(); prizeMachine(); } },
+      run: () => { const res = spin(state); toast(res.msg); if (res.ok) { celebrate(); rebuildStatic(); } save(true); hud(); prizeMachine(); } },
     ...PRIZES.map(p => ({ text: p.name, sub: `${p.weight / 10}% chance` })),
   ]);
 }
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
   if (b.dataset.open === 'shop') shops.all();
+  if (b.dataset.open === 'friends') friends();
   if (b.dataset.open === 'bag') modal('Inventory', state.owned.map(id => {
     const v = VEHICLES.find(v => v.id === id);
-    const item = v ?? [...HOUSES, ...PETS, ...FURNITURE].find(i => i.id === id);
-    return { text: item.name, ...(v ? ride(v) : {}) };
+    return { text: CATALOG[id]?.name ?? id, ...(v && !inCave() ? ride(v) : {}) };
   }));
   if (b.dataset.open === 'menu') modal('Settings', [
-    { text: 'Go to my house', label: 'Go', run: () => { player.x = HOME_PLOTS.starter.x; player.z = HOME_PLOTS.starter.z + 9; player.riding = null; close(); } },
-    { text: 'Friends, chat and gifts', sub: 'Coming with the online update' },
-    { text: 'Start a new game', sub: 'Erases this device’s progress', label: 'Reset', run: () => modal('Erase progress?', [
-      { text: 'This cannot be undone', label: 'Erase', run: () => { state = null; try { localStorage.removeItem(SAVE); } catch {} location.reload(); } },
+    { text: 'Go to my house', label: 'Go', run: () => { act.stop(); visiting = null; rebuildStatic(); player.x = HOME_PLOTS.starter.x; player.z = HOME_PLOTS.starter.z + 9; player.riding = null; close(); } },
+    { text: 'Stop the current job or game', label: 'Stop', off: !act.job && !act.game, run: () => { act.stop(); hud(); close(); } },
+    { text: 'My badges', label: 'Show', run: () => modal('Badges', BADGES.map(x => ({ text: `${x.icon} ${x.name}`,
+      sub: state.badges.includes(x.id) ? 'Earned' : `Reward ${fmt(x.bonus)} Gold` }))) },
+    { text: 'Start a new game', sub: net.online() ? 'Signs this device out and erases its progress' : 'Erases this device’s progress', label: 'Reset', run: () => modal('Erase progress?', [
+      { text: 'This cannot be undone on this device', label: 'Erase', run: () => { state = null; net.signOut(); try { localStorage.removeItem(SAVE); } catch {} location.reload(); } },
       { text: 'Keep playing', label: 'Cancel', run: close }]) },
   ]);
 });
@@ -160,6 +254,11 @@ function startRide(v) { player.riding = v; player.y = 0; toast(`Riding ${v.name}
 // ---------- Interaction ----------
 function nearest() {
   const at = (x, z, d) => Math.hypot(player.x - x, player.z - z) < d;
+  const doing = act.action();
+  if (doing) return doing;
+  const hatch = at(HATCH.x, HATCH.z, 4.5);
+  if (hatch && player.riding?.id === 'jeep') return { label: 'Drive down to the underground base', run: () => {
+    player.riding = null; Object.assign(player, { x: CAVE.x, z: CAVE.z + CAVE.half - 4, ry: Math.PI }); cam.yaw = 0; toast('Welcome to the secret base'); } };
   if (player.riding) return { label: `Get off ${player.riding.name}`, run: () => { player.riding = null; } };
   for (const p of parked) if (at(p.x, p.z, 3.6)) {
     const own = state.owned.includes(p.v.id);
@@ -169,12 +268,18 @@ function nearest() {
   for (const s of spots) if (at(s.x, s.z, s.r)) {
     if (s.type === 'shop') return { label: `Enter ${s.name}`, run: shops[shopFor(s.name)] };
     if (s.type === 'prize') return { label: 'Play Lucky Moon', run: prizeMachine };
-    if (s.type === 'jobs') return job ? { label: 'Finish your delivery first', run: () => {} }
-      : { label: 'Take a delivery job', run: () => {
-        const far = DROPS[Math.floor(Math.random()*DROPS.length)];
-        job = { x: far[0], z: far[1] }; hud(); toast('Parcel collected! Follow the green beam.'); } };
+    if (s.type === 'jobs') return act.job || act.game ? { label: 'Finish what you are doing first', run: () => {} }
+      : { label: 'Open the jobs board', run: jobsBoard };
+    if (s.type === 'hatch') return { label: 'Locked: drive here in your Crater Jeep', run: () => toast('Only a Crater Jeep can reach the underground base.') };
+    if (s.type === 'exit') return { label: 'Climb back up', run: () => { act.stop(); Object.assign(player, { x: HATCH.x + 6, z: HATCH.z, ry: Math.PI/2 }); } };
+    if (s.type === 'secret' && !act.game && !act.job) return { label: 'Secret job: crystal run (60,000)', run: act.crystalRun };
+    if (s.type === 'penalty' && !act.game) return { label: 'Start a penalty shootout', run: act.penalties };
+    if (s.type === 'dribble' && !act.game) return { label: 'Start the dribble challenge', run: act.dribble };
+    if (s.type === 'worship') return { label: `Take a quiet moment in the ${s.name}`, run: () => toast('🕊️ A peaceful moment. May your day be blessed.') };
+    if (s.type === 'pilgrimage') { const [name, info] = PILGRIMAGE[s.index];
+      return { label: `Learn about ${name}`, run: () => modal(name, [{ text: info }]) }; }
   }
-  if (at(ball.x, ball.z, 2.2)) return { label: 'Kick the ball', run: () => {
+  if (!act.game && at(ball.x, ball.z, 2.2)) return { label: 'Kick the ball', run: () => {
     const dx = ball.x - player.x, dz = ball.z - player.z, l = Math.hypot(dx, dz) || 1;
     ball.vx = dx/l*22; ball.vz = dz/l*22; } };
   for (const hz of [-110.5, -79.5]) {
@@ -188,7 +293,7 @@ function nearest() {
 }
 const interact = () => { if (playing && $('modal').hidden) { if (!player.riding) gesture('Interact'); nearest()?.run(); } hud(); };
 const wave = () => { if (playing && !player.riding && $('modal').hidden) gesture('Wave'); };
-const jump = () => { if (player.y === 0 && !player.riding) player.vy = 6; };
+const jump = () => { if (player.y === 0 && !player.riding) player.vy = act.jumpSpeed; };
 
 // ---------- Input ----------
 function stopInput() { for (const k in keys) keys[k] = false; stick.x = stick.y = 0; stick.id = null; $('stick').firstElementChild.style.transform = ''; }
@@ -225,8 +330,16 @@ addEventListener('wheel', e => { if ($('modal').hidden) cam.dist = Math.min(18, 
 $('wave').onclick = wave; $('jump').onclick = jump; $('act').onclick = interact;
 $('run').onclick = () => { running = !running; $('run').classList.toggle('on', running); };
 
+function welcome() {
+  regen(state);
+  const bonus = daily(state);
+  if (bonus) toast(`☀️ Daily reward: +${fmt(DAILY_REWARD)} Gold`);
+  celebrate(); save(true); hud();
+}
 function begin() {
-  playing = true; $('start').hidden = true; $('hud').hidden = false; hud(); rebuildStatic(); save();
+  playing = true; $('start').hidden = true; $('hud').hidden = false; rebuildStatic();
+  // fetch progress from other devices first, so today's reward is not given twice
+  (net.online() ? net.pull().catch(e => toast(e.message)) : Promise.resolve()).then(() => { welcome(); rebuildStatic(); });
 }
 $('play').onclick = () => {
   state ??= newState($('nick').value.trim() || 'Moon Player');
@@ -271,26 +384,40 @@ function update(dt) {
   }
   player.vy -= 9*dt; player.y += player.vy*dt;          // low Moon gravity
   if (player.y < 0) { player.y = 0; player.vy = 0; }
-  player.x = Math.max(-96, Math.min(96, player.x)); player.z = Math.max(-159, Math.min(84, player.z));
+  const limit = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  if (inCave()) {
+    const h = CAVE.half - 0.5;
+    player.x = limit(player.x, CAVE.x - h, CAVE.x + h); player.z = limit(player.z, CAVE.z - h, CAVE.z + h);
+  } else { player.x = limit(player.x, -96, 96); player.z = limit(player.z, -159, 84); }
+  // vehicles wait outside holy places
+  if (player.riding && spots.some(s => (s.type === 'worship' && Math.hypot(player.x - s.x, player.z - s.z) < 9) || (s.type === 'pilgrimage' && Math.hypot(player.x, player.z - 72) < 11))) {
+    player.riding = null; toast('Please walk here. Your ride is safe.');
+  }
   collide(player, player.riding ? 1.3 : 0.45);
 
   if (!state.mallVisited && player.z < -31 && Math.abs(player.x) < 70) {
     state.mallVisited = true; state.gold += REWARDS.mallQuest; hud(); save(); toast(`Quest complete! +${fmt(REWARDS.mallQuest)} Gold`);
   }
-  if (job && Math.hypot(player.x - job.x, player.z - job.z) < 3) {
-    job = null; state.gold += REWARDS.delivery; hud(); save(); toast(`Delivered! +${fmt(REWARDS.delivery)} Gold`);
-  }
+  // walking up to a food counter opens the order screen once
+  const counter = !player.riding && !act.game && spots.find(s => s.type === 'shop' && Math.hypot(player.x - s.x, player.z - s.z) < 1.4);
+  if (counter && counter !== shopNear && shopFor(counter.name) === 'food') { shopNear = counter; stopInput(); shops.food(counter.name); }
+  if (!counter) shopNear = null;
+  act.update(dt);
+  dayTime += dt;
   // Football
   const d = Math.hypot(ball.x - player.x, ball.z - player.z);
-  if (d < 1 && player.y < 0.8) { ball.vx = (ball.x - player.x)/(d||1)*speed*1.3; ball.vz = (ball.z - player.z)/(d||1)*speed*1.3; }
+  if (d < 1 && player.y < 0.8 && act.game?.type !== 'penalty') { ball.vx = (ball.x - player.x)/(d||1)*speed*1.3; ball.vz = (ball.z - player.z)/(d||1)*speed*1.3; }
   ball.x += ball.vx*dt; ball.z += ball.vz*dt; ball.spin += Math.hypot(ball.vx, ball.vz)*dt*2;
   ball.vx *= 1 - dt*1.3; ball.vz *= 1 - dt*1.3;
-  if (Math.abs(ball.x - 24) < 3.8 && Math.abs(ball.z + 100) > 28.3) {
+  if (!act.game && Math.abs(ball.x - 24) < 3.8 && Math.abs(ball.z + 100) > 28.3) {
     state.gold += REWARDS.goal; hud(); save(); toast(`GOAL! +${fmt(REWARDS.goal)} Gold`);
     Object.assign(ball, { x: 24, z: -100, vx: 0, vz: 0 });
   }
+  if (act.game?.type === 'penalty') ball.z = Math.max(ball.z, -128);
+  else {
   if (Math.abs(ball.x - 24) > 17) { ball.vx *= -0.8; ball.x = 24 + Math.sign(ball.x - 24)*17; }
   if (Math.abs(ball.z + 100) > 29) { ball.vz *= -0.8; ball.z = -100 + Math.sign(ball.z + 100)*29; }
+  }
   if (shot && (shot.t += dt) > 1.1) {
     if (shot.hit) { state.gold += REWARDS.basket; hud(); save(); toast(`Basket! +${fmt(REWARDS.basket)} Gold`); }
     else toast('Missed! Try from closer.');
@@ -305,7 +432,8 @@ function update(dt) {
     } else pet.phase += dt*2;
   }
   for (const w of walkers) { w.z += w.dir*w.speed*dt; if (w.z > 75 || w.z < -135) w.dir *= -1; }
-  if ((cooldown -= dt) < 0) { cooldown = 5; save(); hud(); }
+  if ((cooldown -= dt) < 0) { cooldown = 10; regen(state); daily(state); celebrate(); save(true); }
+  hud();
 }
 
 // ---------- Drawing ----------
@@ -328,6 +456,7 @@ function draw(t, dt) {
       show(self, player.x, v.type === 'horse' ? 0.78 : 0.18, player.z, player.ry);
     }
   } else {
+    self.tint = OUTFITS.find(o => o.id === state?.outfit)?.tint ?? [1,1,1];
     const moving = player.move > 0.08, fast = moving && player.sprinting;
     if (oneShot && ((oneShot.left -= dt) <= 0 || moving)) oneShot = null;
     if (player.y > 0.05) self.animate('Jump', dt, 1, true);
@@ -354,13 +483,18 @@ function draw(t, dt) {
     placer(r, 'moving', shot.x + (shot.tx - shot.x)*k, 1.8 + 1.9*k + Math.sin(k*Math.PI)*3, shot.z + (shot.tz - shot.z)*k, 0)(
       'sphere', 0, 0, 0, 0.6, 0.6, 0.6, [0.9,0.35,0.05], MAT.plain, 0.4);
   }
-  if (job) placer(r, 'moving', job.x, 0, job.z, 0)('cyl', 0, 30, 0, 1.2, 60, 1.2, [0.1,0.95,0.5], MAT.glow);
+  act.draw(dt, show);
+  // day and night: a full Moon day takes eight minutes
+  const sunUp = Math.max(0, Math.min(1, 0.6 + Math.sin(dayTime/480*Math.PI*2)*1.2));
+  r.day = inCave() ? 1 : sunUp;
   r.upload('moving');
 
   const target = [player.x, 1.7 + player.y*0.5, player.z];
   let dist = cam.dist + (player.riding ? 3 : 0);
   if (!playing) { cam.yaw = Math.sin(t*0.1)*0.35; dist = 17; }
-  const dir = [Math.sin(cam.yaw)*Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw)*Math.cos(cam.pitch)];
+  const pitch = inCave() ? Math.min(cam.pitch, 0.55) : cam.pitch;
+  const dir = [Math.sin(cam.yaw)*Math.cos(pitch), Math.sin(pitch), Math.cos(cam.yaw)*Math.cos(pitch)];
+  if (inCave()) dist = Math.min(dist, 7);
   // Pull the camera in front of walls
   search: for (let s = 1; s <= dist; s += 0.4) {
     const x = target[0] + dir[0]*s, y = target[1] + dir[1]*s, z = target[2] + dir[2]*s;
@@ -369,11 +503,15 @@ function draw(t, dt) {
   }
   r.render(target.map((v, i) => v + dir[i]*dist), target, [player.x, 0, player.z]);
 
+  if (playing) {
+    const hours = (12 + dayTime/480*24) % 24;
+    $('clock').textContent = `${sunUp > 0.5 ? '☀️' : '🌙'} Moon time ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor(hours % 1*60)).padStart(2, '0')}`;
+  }
   let i = 0;
   label(i++, state ? `👑 ${state.name}` : '', player.x, player.y + 2.15, player.z);
   label(i++, hasPet ? '🐾 Bella' : '🐾 Bella (Pet Paradise)', hasPet ? pet.x : 4, 1.3, hasPet ? pet.z : 27);
   for (const p of parked) label(i++, p.v.name, p.x, 2.7, p.z);
-  for (const h of HOUSES) label(i++, state?.owned.includes(h.id) ? `🏠 ${h.name}` : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
+  for (const h of HOUSES) label(i++, (visiting?.owned ?? state?.owned)?.includes(h.id) ? `🏠 ${h.name}` : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
   labels.forEach((el, n) => { if (!el.textContent) el.hidden = true; });
   if (playing) { minimap(); const n = nearest(); $('prompt').hidden = !n || !$('modal').hidden; if (n) $('prompt').textContent = (low ? '✋ ' : 'E: ') + n.label; }
 }
@@ -383,8 +521,14 @@ function minimap() {
   mg.clearRect(0, 0, 160, 160);
   mg.fillStyle = '#6c7cc0';
   for (const list of [solids, homeWalls]) for (const b of list) mg.fillRect(...pt(b.x0, b.z0), Math.max(1, (b.x1-b.x0)*k), Math.max(1, (b.z1-b.z0)*k));
-  if (job) { mg.fillStyle = '#35ff9a'; const [x, y] = pt(job.x, job.z); mg.beginPath();
-    mg.arc(Math.max(20, Math.min(140, x)), Math.max(20, Math.min(140, y)), 7, 0, 7); mg.fill(); }
+  if (act.job) {                       // dot when near, arrow on the rim when far
+    const [x, y] = pt(act.job.x, act.job.z), dx = x - 80, dy = y - 80, d = Math.hypot(dx, dy);
+    mg.fillStyle = '#35ff9a'; mg.beginPath();
+    if (d < 66) mg.arc(x, y, 7, 0, 7);
+    else { const a = Math.atan2(dy, dx), at = (r, off) => [80 + Math.cos(a + off)*r, 80 + Math.sin(a + off)*r];
+      mg.moveTo(...at(78, 0)); mg.lineTo(...at(56, 0.2)); mg.lineTo(...at(56, -0.2)); }
+    mg.fill();
+  }
   mg.save(); mg.translate(80, 80); mg.rotate(Math.PI - player.ry); mg.fillStyle = '#ff5ad1';
   mg.beginPath(); mg.moveTo(0, -10); mg.lineTo(7, 8); mg.lineTo(-7, 8); mg.fill(); mg.restore();
 }
@@ -397,6 +541,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-addEventListener('visibilitychange', () => { if (document.hidden && state) save(); });
+addEventListener('visibilitychange', () => {
+  if (!playing || !state) return;
+  if (document.hidden) save(true); else net.pull().then(() => { welcome(); rebuildStatic(); }).catch(() => {});
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.demoon = { player, cam, get state() { return state; }, hud, rebuildStatic };   // for testing
+window.demoon = { player, cam, act, get state() { return state; }, hud, rebuildStatic, setTime: t => { dayTime = t; } };   // for testing

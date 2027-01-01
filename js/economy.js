@@ -1,10 +1,10 @@
 // Pure game rules (no graphics), so they can be tested and later moved to a server.
-import { START_GOLD, VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, DUPLICATE_REFUND } from './data.js';
+import { START_GOLD, VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, DUPLICATE_REFUND, OUTFITS, BADGES, DAILY_REWARD, ENERGY_PER_MINUTE } from './data.js';
 
-export const CATALOG = Object.fromEntries([...VEHICLES, ...HOUSES, ...PETS, ...FURNITURE].map(i => [i.id, i]));
+export const CATALOG = Object.fromEntries([...VEHICLES, ...HOUSES, ...PETS, ...FURNITURE, ...OUTFITS].map(i => [i.id, i]));
 
 export function newState(name = 'Player') {
-  return { v: 1, name, gold: START_GOLD, energy: 100, owned: ['starter'], mallVisited: false };
+  return upgrade({ v: 1, name, gold: START_GOLD, energy: 100, owned: ['starter'], mallVisited: false });
 }
 
 export function buy(state, id) {
@@ -39,4 +39,36 @@ export function spin(state, random = Math.random) {
   const id = fresh[Math.floor(random() * fresh.length)];
   state.owned.push(id);
   return { ok: true, id, msg: `You won: ${CATALOG[id].name}!` };
+}
+
+// Adds anything newer versions need to an older save
+export function upgrade(s) {
+  s.stats = { jobs: 0, perfect: 0, dribble: 0, crystals: 0, days: 0, ...s.stats };
+  s.badges ??= [];
+  s.outfit ??= 'fit_silver';
+  if (!s.owned.includes('fit_silver')) s.owned.push('fit_silver');
+  return s;
+}
+
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function daily(state, now = new Date()) {
+  const today = dayKey(now);
+  if (state.lastDaily >= today) return 0;       // also stops winding the clock back
+  state.lastDaily = today; state.stats.days++; state.gold += DAILY_REWARD;
+  return DAILY_REWARD;
+}
+
+// Energy comes back slowly, including while the game is closed
+export function regen(state, now = Date.now()) {
+  state.seen ??= now;
+  const minutes = Math.floor((now - state.seen) / 60_000);
+  if (minutes < 1) return;
+  state.seen += minutes * 60_000;
+  state.energy = Math.min(100, state.energy + minutes * ENERGY_PER_MINUTE);
+}
+
+export function newBadges(state) {
+  const won = BADGES.filter(b => !state.badges.includes(b.id) && b.done(state));
+  for (const b of won) { state.badges.push(b.id); state.gold += b.bonus; }
+  return won;
 }

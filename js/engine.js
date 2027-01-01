@@ -98,7 +98,7 @@ void main(){
 const SCENE_FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 wp, wn, c, ex; in vec2 mt, uv; in vec4 lp;
-uniform vec3 eye, sun; uniform sampler2DShadow sm; uniform sampler2D albedo;
+uniform vec3 eye, sun; uniform sampler2DShadow sm; uniform sampler2D albedo; uniform float day;
 out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -130,7 +130,7 @@ void main(){
     sh /= 9.;
   }
   vec3 amb = mix(vec3(.13,.13,.18), vec3(.32,.4,.62), N.y*.5+.5);
-  vec3 lit = base*(amb + vec3(1.15,1.08,.98)*ndl*sh);
+  vec3 lit = base*(amb*mix(.5,1.,day) + mix(vec3(.18,.24,.42), vec3(1.15,1.08,.98), day)*ndl*sh);
   vec3 H = normalize(sun+V);
   lit += vec3(1.,.96,.9)*pow(max(dot(N,H),0.), mix(8.,120.,gloss))*gloss*sh;
   float fr = pow(1.-max(dot(N,V),0.),4.);
@@ -139,11 +139,11 @@ void main(){
   if(k==4) lit = c*1.7;
   if(k==6){
     if(ex.y>.5) lit += base*(.2+.5*max(reflect(-V,N).y,0.));
-    if(ex.x>0.) lit = c*(1.+ex.x);
+    if(ex.x>0.) lit = c*(1.+ex.x*mix(1.8,1.,day));
     // soft reflection of the city on polished paving
     if(N.y>.9 && wp.y<.2) lit += vec3(.3,.45,.9)*gloss*(.04+.35*pow(1.-max(V.y,0.),4.));
   }
-  lit += glow;
+  lit += glow*mix(1.5,.8,day);
   float fog = 1.-exp(-pow(length(eye-wp)/520.,2.));
   o = vec4(mix(lit, vec3(.035,.045,.11), fog), 1.);
 }`;
@@ -152,7 +152,7 @@ precision highp float; void main(){}`;
 const QUAD_VS = `#version 300 es
 out vec2 uv; void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv = p; gl_Position = vec4(p*2.-1.,.99999,1.); }`;
 const SKY_FS = `#version 300 es
-precision highp float; in vec2 uv; uniform vec3 fwd, right, up, sun; out vec4 o;
+precision highp float; in vec2 uv; uniform vec3 fwd, right, up, sun; uniform float day; out vec4 o;
 float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
 float noise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -161,6 +161,7 @@ float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=a*noise(p); p*=2.0
 void main(){
   vec3 d = normalize(fwd + right*(uv.x*2.-1.) + up*(uv.y*2.-1.));
   vec3 col = mix(vec3(.04,.06,.16), vec3(.004,.006,.022), clamp(d.y*2.,0.,1.));
+  col = mix(col*.6, col + vec3(.05,.12,.26)*(1.-clamp(d.y*1.5,0.,1.)) + vec3(.01,.025,.07), day);
   vec3 cell = floor(d*260.); float s = h(cell);
   col += step(.9965,s)*(h(cell+3.)*.9+.2)*smoothstep(.0,.08,d.y);
   vec3 e = normalize(vec3(.3,.4,-1.)); float R = .17;
@@ -232,7 +233,7 @@ export class Renderer {
       this.meshes[name] = { vbo, count: data.length / 6, fixed: this.instanceSet(vbo), moving: this.instanceSet(vbo) };
     }
     this.empty = gl.createVertexArray();
-    this.signs = [];
+    this.signs = []; this.day = 1;
     this.skins = {}; this.actors = [];
     this.albedo = this.texture(new ImageData(new Uint8ClampedArray([128,128,128,255]), 1, 1));
     this.smSize = lowQuality ? 1024 : 2048;
@@ -394,12 +395,12 @@ export class Renderer {
     gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.useProgram(this.scene.p);
-    gl.uniform3fv(this.scene.u.eye, eye); gl.uniform3fv(this.scene.u.sun, sun); gl.uniform1i(this.scene.u.sm, 0);
+    gl.uniform1f(this.scene.u.day, this.day); gl.uniform3fv(this.scene.u.eye, eye); gl.uniform3fv(this.scene.u.sun, sun); gl.uniform1i(this.scene.u.sm, 0);
     gl.uniform1i(this.scene.u.albedo, 2);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.albedo); gl.activeTexture(gl.TEXTURE0);
     this.drawMeshes(this.scene, vp, lvp);
     gl.useProgram(this.skin.p);
-    gl.uniform3fv(this.skin.u.eye, eye); gl.uniform3fv(this.skin.u.sun, sun);
+    gl.uniform1f(this.skin.u.day, this.day); gl.uniform3fv(this.skin.u.eye, eye); gl.uniform3fv(this.skin.u.sun, sun);
     gl.uniform1i(this.skin.u.sm, 0); gl.uniform1i(this.skin.u.albedo, 2);
     this.drawActors(this.skin, vp, lvp);
     gl.bindVertexArray(this.empty);
@@ -409,7 +410,7 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     const th = Math.tan(fov/2);
-    gl.useProgram(this.sky.p);
+    gl.useProgram(this.sky.p); gl.uniform1f(this.sky.u.day, this.day);
     gl.uniform3f(this.sky.u.fwd, -view[2], -view[6], -view[10]);
     gl.uniform3f(this.sky.u.right, view[0]*th*asp, view[4]*th*asp, view[8]*th*asp);
     gl.uniform3f(this.sky.u.up, view[1]*th, view[5]*th, view[9]*th);

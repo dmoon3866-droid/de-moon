@@ -14,8 +14,18 @@ export function loadPlaza(r, glb) {
 
 export const HOME_PLOTS = {
   starter: { x: 36, z: 34 }, cottage: { x: 56, z: 34 }, mansion: { x: 42, z: 2 }, palace: { x: 78, z: 2 },
+  crater: { x: 78, z: 30 }, cliff: { x: -74, z: 14 },
 };
-export const DROPS = [[-70, 40], [88, 40], [-78, -12], [0, 78], [88, -22], [-40, 66]];
+export const DROPS = [[-70, 40], [90, 46], [-78, -12], [30, 78], [88, -22], [-32, 40]];
+export const HATCH = { x: -82, z: 66 };
+export const CAVE = { x: 400, z: 0, half: 18 };
+export const PILGRIMAGE = [
+  ['Makkah', 'A city in Saudi Arabia and home of the Kaaba. Muslims face it in prayer, and millions travel there for the Hajj pilgrimage.'],
+  ['Madinah', "A city in Saudi Arabia where the Prophet's Mosque stands. Many Muslims visit it to pray."],
+  ['Jerusalem', 'A city holy to Jews, Christians and Muslims, with the Western Wall, the Church of the Holy Sepulchre and Al-Aqsa.'],
+  ['Bethlehem', 'A town that Christians honour as the birthplace of Jesus. Pilgrims visit the Church of the Nativity.'],
+  ['Rome', "Home to many historic churches. Beside it is Vatican City, with St Peter's Basilica, where Catholic pilgrims gather."],
+];
 
 export function buildWorld(r, withSigns = true) {
   const sign = (...a) => withSigns && r.addSign(...a);
@@ -120,6 +130,92 @@ export function buildWorld(r, withSigns = true) {
     put('cottage', x, 0, z, 1, ry*Math.PI/2); solid(x, z, 8.2, 8.2, 6);
   }
 
+  // Church and mosque: open-topped so the camera can see inside, with a calm garden
+  const worship = (x, z, kind) => {
+    const P = placer(r, 'fixed', x, 0, z, 0), stone = kind === 'church' ? [1.25,1.14,0.96] : [1.2,1.28,1.18];
+    const gold = [0.95,0.75,0.25];
+    const part = (px, pz, sx, sz, h) => { P('box', px, h/2, pz, sx, h, sz, stone, MAT.plain, 0.3); solid(x+px, z+pz, sx, sz, h); };
+    part(0, 7, 16, 0.6, 7); part(-8, 0, 0.6, 14.6, 5); part(8, 0, 0.6, 14.6, 5); part(-5.2, -7, 6.2, 0.6, 5); part(5.2, -7, 6.2, 0.6, 5);
+    // lit trim so the entrance stands out day and night
+    const trim = kind === 'church' ? [1,0.72,0.35] : [0.25,0.9,0.6];
+    for (const s of [-1, 1]) { P('box', s*2.1, 2.5, -7.35, 0.22, 5, 0.12, trim, MAT.glow); P('box', s*5.2, 5.1, -7.35, 6.2, 0.18, 0.12, trim, MAT.glow); }
+    P('box', 0, 5.1, -7.35, 4.4, 0.18, 0.12, trim, MAT.glow);
+    P('box', 0, 0.05, 0, 15.4, 0.08, 13.4, kind === 'church' ? [0.45,0.28,0.18] : [0.06,0.36,0.28], MAT.plain, 0.2);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) P('box', s*7.75, 2.6, -4 + i*4, 0.12, 2.4, 1.4, [0.3,0.65,1], MAT.glow);
+    if (kind === 'church') {
+      part(-10.5, -5, 4, 4, 13); P('cone', -10.5, 15.5, -5, 5.6, 5, 5.6, [0.55,0.2,0.15], MAT.metal, 0.5);
+      P('box', -10.5, 19, -5, 0.3, 2.4, 0.3, gold, MAT.metal, 0.9); P('box', -10.5, 19.4, -5, 1.4, 0.3, 0.3, gold, MAT.metal, 0.9);
+      P('box', 0, 4.6, 6.6, 0.4, 3.2, 0.2, gold, MAT.glow); P('box', 0, 5.2, 6.6, 1.8, 0.4, 0.2, gold, MAT.glow);
+      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) P('box', s*3.6, 0.45, -3.5 + i*2.2, 4.2, 0.6, 0.6, [0.4,0.24,0.12]);
+    } else {
+      for (const s of [-1, 1]) {
+        P('cyl', s*9.6, 7, -6, 1.6, 14, 1.6, stone); solid(x + s*9.6, z - 6, 1.6, 1.6, 14);
+        P('cyl', s*9.6, 11, -6, 2.4, 0.5, 2.4, gold, MAT.metal, 0.9);
+        P('dome', s*9.6, 14, -6, 2, 2.6, 2, [0.1,0.55,0.45], MAT.metal, 0.9);
+      }
+      P('dome', 0, 7, 7, 9, 8, 3, [0.1,0.55,0.45], MAT.metal, 0.9);
+      for (let i = 0; i < 12; i++) { const a = 0.75 + i/11*4.8; P('sphere', Math.cos(a)*0.9, 12.4 + Math.sin(a)*0.9, 7, 0.28, 0.28, 0.2, gold, MAT.glow); }
+      for (let i = 0; i < 5; i++) P('box', 0, 0.1, -4.5 + i*2.4, 13, 0.03, 0.18, gold, MAT.plain);
+    }
+    sign(kind === 'church' ? 'CHURCH' : 'MOSQUE', x, 5.9, z - 7.4, 6, 1.2, Math.PI, '#12325c');
+    spots.push({ x, z, r: 4.5, type: 'worship', name: kind });
+  };
+  worship(-50, 62, 'church');
+  worship(50, 62, 'mosque');
+
+  // Pilgrimage centre: one marker for each city
+  add('cyl', 0, 0.02, 70, 20, 0.1, 20, [0.75,0.72,0.62], MAT.plain, 0.5);
+  sign('PILGRIMAGE CENTRE', 0, 7.5, 80, 14, 1.7, Math.PI, '#3b2a12', '#ffe6ad');
+  for (const s of [-1, 1]) add('cyl', s*7.2, 4, 80, 0.4, 8, 0.4, silver, MAT.metal, 0.8);
+  PILGRIMAGE.forEach(([name], i) => {
+    const x = -8 + i*4, z = 74 - Math.abs(i - 2)*2;
+    add('box', x, 1.2, z, 1.4, 2.4, 0.7, [0.85,0.8,0.68], MAT.plain, 0.3);
+    add('sphere', x, 2.9, z, 0.6, 0.6, 0.6, [1,0.82,0.4], MAT.glow);
+    sign(name, x, 1.8, z - 0.4, 2.2, 0.6, Math.PI, '#3b2a12', '#ffe6ad');
+    solid(x, z, 1.4, 0.7, 2.4);
+    spots.push({ x, z: z - 1.6, r: 1.8, type: 'pilgrimage', index: i });
+  });
+
+  // Crater rim and cliff rocks around the two outer home plots
+  for (let i = 0; i < 18; i++) {
+    const a = i/18*6.283;
+    if (Math.abs(a - 1.57) > 0.7) add('sphere', 78 + Math.cos(a)*10.5, 0, 30 + Math.sin(a)*9, 2.6, 1.6, 2.6, [0.4,0.4,0.45], MAT.moon, 0, a);
+    if (i < 9) add('sphere', -85 - (i % 2), 0, 4 + i*2.6, 4, 5 + (i % 3)*3, 4, [0.4,0.38,0.42], MAT.moon, 0, a);
+  }
+
+  // Hatch to the underground base
+  add('cyl', HATCH.x, 0.2, HATCH.z, 7, 0.4, 7, [0.2,0.22,0.3], MAT.metal, 0.8);
+  add('cyl', HATCH.x, 0.42, HATCH.z, 5, 0.1, 5, [1,0.55,0.1], MAT.glow);
+  add('cyl', HATCH.x, 0.46, HATCH.z, 4.4, 0.1, 4.4, [0.1,0.1,0.14], MAT.metal, 0.8);
+  sign('UNDERGROUND', HATCH.x, 3.4, HATCH.z + 4, 6, 1.1, Math.PI, '#402200', '#ffb347');
+  spots.push({ x: HATCH.x, z: HATCH.z, r: 4, type: 'hatch' });
+
+  // The underground base itself, far from the city
+  const C = CAVE, h = C.half;
+  add('box', C.x, -0.1, C.z, h*2, 0.2, h*2, [0.55,0.52,0.72], MAT.tiles, 0.8);
+  for (const sx of [-9, 9]) for (const sz of [-9, 9]) {                // glowing crystal pillars
+    add('cyl', C.x + sx, 1.6, C.z + sz, 0.7, 3.2, 0.7, [0.35,0.85,1], MAT.glow); solid(C.x + sx, C.z + sz, 0.8, 0.8, 3.2);
+  }
+  add('box', C.x, 9.5, C.z, h*2 + 2, 1, h*2 + 2, [0.12,0.11,0.15], MAT.moon, 0);
+  for (const s of [-1, 1]) {
+    add('box', C.x + s*(h+0.5), 4.5, C.z, 1, 9, h*2 + 2, [0.6,0.5,0.75], MAT.moon, 0.1);
+    add('box', C.x, 4.5, C.z + s*(h+0.5), h*2 + 2, 9, 1, [0.6,0.5,0.75], MAT.moon, 0.1);
+    add('box', C.x + s*(h-0.1), 3, C.z, 0.15, 0.2, h*2, [0.2,0.8,1], MAT.glow);
+    add('box', C.x, 3, C.z + s*(h-0.1), h*2, 0.2, 0.15, [0.8,0.3,1], MAT.glow);
+  }
+  sign('SECRET JOBS', C.x, 3.8, C.z - h + 0.2, 7, 1.4, 0, '#2a0d40', '#e7b3ff');
+  spots.push({ x: C.x, z: C.z - h + 2.5, r: 3, type: 'secret' });
+  add('box', C.x, 2, C.z + h - 0.3, 2.4, 4, 0.2, [1,0.65,0.2], MAT.glow);
+  sign('EXIT', C.x, 4.8, C.z + h - 0.5, 3, 0.9, Math.PI, '#402200', '#ffb347');
+  spots.push({ x: C.x, z: C.z + h - 2, r: 2.5, type: 'exit' });
+
+  // Penalty spot and dribble cones on the football field
+  add('cyl', 24, 0.1, -117, 0.7, 0.05, 0.7, [1,1,1], MAT.plain);
+  sign('PENALTIES', 39, 2.4, -117, 5, 1, -Math.PI/2, '#0b4a3c');
+  sign('DRIBBLE', 39, 2.4, -88, 5, 1, -Math.PI/2, '#0b4a3c');
+  spots.push({ x: 24, z: -117, r: 2.5, type: 'penalty' });
+  spots.push({ x: 37, z: -88, r: 2.5, type: 'dribble' });
+
   // Vehicle centre and job board
   add('box', -40, 0.05, 14, 30, 0.1, 52, [0.12,0.14,0.22], MAT.tiles, 0.9);
   sign('VEHICLE CENTRE', -53, 6, 14, 24, 2.6, Math.PI/2, '#0d2a7a');
@@ -135,6 +231,6 @@ export function buildWorld(r, withSigns = true) {
 }
 
 export function buildHome(r, set, id) {
-  const tint = { starter: [0.75,0.55,0.4], cottage: [0.4,0.65,0.72], mansion: [0.78,0.78,0.86], palace: [0.92,0.82,0.55] }[id];
+  const tint = { crater: [0.9,0.6,0.35], cliff: [0.5,0.55,0.85], starter: [0.75,0.55,0.4], cottage: [0.4,0.65,0.72], mansion: [0.78,0.78,0.86], palace: [0.92,0.82,0.55] }[id];
   return house(r, set, HOME_PLOTS[id].x, HOME_PLOTS[id].z, id, tint);
 }

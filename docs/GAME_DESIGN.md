@@ -21,6 +21,19 @@ Earn Gold, shop at AT6 Mall, collect vehicles, furnish bigger homes, adopt Bella
 
 The girl model has a ponytail and no hijab yet; that needs a new model or an add-on piece.
 
+## Added in version 0.3
+- Daily reward, energy that returns 1 per minute, 10 badges, outfit colours
+- Jobs: parcel, food delivery with tip, car wash, walking a visitor
+- Penalty shootout, dribble challenge, underground base (drive there in the Crater Jeep)
+- Day and night (8 minutes per Moon day), meteor showers, low-gravity events
+- Two more homes, off-screen arrow on the minimap
+- Church, mosque and a pilgrimage centre (Makkah, Madinah, Jerusalem, Bethlehem, Rome).
+  They are quiet places: no Gold, no games, and rides stay outside.
+- Online: cloud save, parent-approved friends, home visits, gifts, preset messages
+
+**Limits of online:** the game on the device still works out Gold and purchases, so a skilled
+user could cheat their own save. Friends do not see each other walking around yet.
+
 ## Changes made to the original ideas
 | Idea | Change | Why |
 |---|---|---|
@@ -55,4 +68,4 @@ so it should never be connected to real payments.
 ## Honest limits
 The concept picture shows film-like realism. A browser game on a phone will not match it.
 Good artist-made models can get much closer than version 0.1.
-Saves live on one device, so phone and computer do not share progress until the online step.
+Phone and computer share progress only after a parent creates the online account.

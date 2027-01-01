@@ -18,7 +18,17 @@ Then open the page on the phone and choose "Add to Home Screen" / "Install app".
 | Interact | E | Hand button |
 | Wave | G | Wave button (wider screens) |
 
+## Online (parent sets up)
+Friends button → choose a parent PIN → Create online account. Then:
+- share the **friend code**; both parents approve with their PIN
+- visit a friend's home, send Gold gifts (up to 50,000 a day) and preset messages
+- **account key**: enter it on another device to continue the same game. Keep it private.
+
+The database is in `supabase/migrations/`. Only the publishable key is in the code.
+
 ## Code
+- `js/activities.js` — jobs, penalties, dribbling, crystals, moon events
+- `js/online.js` — cloud save and friends (Supabase)
 - `js/data.js` — prices, odds, rewards (edit here)
 - `js/economy.js` — game rules, tested with `node --test tests/*.mjs`
 - `js/world.js`, `js/models.js` — the city, people, vehicles, Bella

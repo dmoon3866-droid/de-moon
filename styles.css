@@ -38,7 +38,13 @@ h2{margin:0 40px 12px 0;font-size:20px}
 #start h1{font-size:40px;letter-spacing:3px;text-shadow:0 0 18px #5f8bff}
 #start input#nick{padding:10px;border-radius:10px;border:1px solid #6f93ff;background:#060b22;color:#fff;font:inherit;text-align:center;-webkit-user-select:text;user-select:text}
 #play{font-size:20px;background:linear-gradient(#3b7bff,#1c46c9)}
-@media (max-width:900px),(max-height:500px){#title{display:none}#quest{top:98px;max-width:170px}#map{width:96px;height:96px}#top button{width:52px}#top small{display:none}
+#clock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);padding:4px 12px;font-size:12px;white-space:nowrap;pointer-events:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.grid button{display:grid;gap:3px;padding:12px 6px;font-size:30px;line-height:1.1}
+.grid button small{font-size:12px;color:#cdd8ff}
+.row input{width:130px;padding:8px;border-radius:10px;border:1px solid #6f93ff;background:#060b22;color:#fff;font:inherit;-webkit-user-select:text;user-select:text}
+.row span{word-break:break-word}
+@media (max-width:900px),(max-height:500px){#title{display:none}#quest{top:98px;max-width:170px}#map{width:96px;height:96px}#top button{width:46px}#clock{bottom:4px;font-size:11px}#top small{display:none}
   #stick{width:112px;height:112px}#stick i{left:30px;top:30px}#actions{gap:6px}#actions button{width:54px;height:54px}#actions #act{width:72px;height:72px}}
 @media (max-width:760px){#actions #wave{display:none}}
 @media (max-width:480px){#actions{flex-direction:column;align-items:flex-end}#prompt{bottom:170px}#top{flex-direction:column}#map{top:auto;bottom:auto;right:70px;top:10px;width:84px;height:84px}}
