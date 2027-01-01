@@ -204,7 +204,7 @@ function playerMarket() {
     sub: `${fmt(l.price)} Gold · ${l.mine ? 'your listing' : l.seller}`,
     buttons: [l.mine ? { label: 'Cancel', run: () => attempt(() => net.cancelListing(l.id), playerMarket) }
       : { label: 'Buy', off: state.gold < l.price || state.owned.includes(l.item), run: () => modal(`Buy from ${l.seller}?`, [
-        { text: `${fmt(l.price)} Gold`, input: 'pin', hint: 'Parent PIN', secret: true },
+        { text: `${fmt(l.price)} Gold`, input: 'pin', hint: 'Passcode' },
         { text: '', label: 'Buy', run: () => attempt(() => net.buyListing(value('pin'), l.id), () => { toast('It is yours!'); hud(); playerMarket(); }) },
         { text: '', label: 'Back', run: playerMarket }]) }] }))));
 }
@@ -355,11 +355,14 @@ const attempt = async (work, after) => {
   try { const res = await work(); await after?.(res); } catch (e) { toast(e.message); }
 };
 function friendsSetup() {
-  modal('Play with friends (parent)', [
-    { text: 'For a parent to set up', sub: 'Saves progress online and lets you approve friends. Only the nickname is shared.' },
-    { text: 'Choose a parent PIN', input: 'pin', hint: '4 to 8 digits', secret: true },
+  modal('Online account', [
+    { text: 'Save your progress online', sub: 'Choose a simple passcode and keep your friend code to restore on another device.' },
+    { text: 'Choose a passcode', input: 'pin', hint: '1–16 letters or numbers' },
     { text: 'Create online account', label: 'Create', run: () => attempt(() => net.register(state.name.replace(/[^A-Za-z0-9 _]/g, '').slice(0, 14) || 'Moon Player', value('pin')), friends) },
-    { text: 'Already have an account?', input: 'key', hint: 'account key' },
+    { text: 'Already have an account? Friend code', input: 'code', hint: '8 letters/numbers' },
+    { text: 'Passcode', input: 'restorePin', hint: 'Your passcode' },
+    { text: 'Restore with code', label: 'Restore', run: () => attempt(() => net.restoreWithCode(value('code'), value('restorePin')), () => { save(); location.reload(); }) },
+    { text: 'Or use an old account key', input: 'key', hint: 'account key' },
     { text: 'Use it on this device', sub: 'Replaces the progress on this device', label: 'Restore',
       run: () => attempt(() => net.restore(value('key')), () => { save(); location.reload(); }) },
   ]);
@@ -376,14 +379,14 @@ function friends() {
       ...(gifts ? [{ text: `🎁 ${data.gifts.map(g => g.name).join(', ')} sent you ${fmt(gifts)} Gold`, label: 'Open',
         run: () => attempt(net.claimGifts, () => { toast('Gift received!'); hud(); friends(); }) }] : []),
       ...data.requests.flatMap(q => [
-        { text: `${q.name} wants to be your friend`, sub: 'Parent: type your PIN, then choose', input: `pin_${q.id}`, secret: true, hint: 'PIN' },
+        { text: `${q.name} wants to be your friend`, sub: 'Enter your passcode, then choose', input: `pin_${q.id}`, hint: 'Passcode' },
         { text: '', label: 'Accept', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, true), friends) },
         { text: '', label: 'Decline', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, false), friends) }]),
       ...data.friends.map(f => ({ text: `👤 ${f.name}`, label: 'Choose', run: () => friend(f) })),
       ...data.messages.map(m => { const f = m.phrase === 1 && data.friends.find(x => x.name === m.name);
         return { text: `💬 ${m.name}: ${net.PHRASES[m.phrase]}`, ...(f ? { label: 'Visit', run: () => visit(f) } : {}) }; }),
       { text: "Friend's code", input: 'code', hint: '8 letters/numbers' },
-      { text: 'Parent PIN', input: 'pin', secret: true, hint: 'PIN' },
+      { text: 'Passcode', input: 'pin', hint: 'Passcode' },
       { text: 'Send a friend request', label: 'Send', run: () => attempt(() => net.requestFriend(value('pin'), value('code')),
         () => { toast('Request sent'); friends(); }) },
       { text: 'Account key for your other device', sub: 'Keep it private, like a password', label: 'Show',

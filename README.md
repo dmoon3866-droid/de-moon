@@ -28,12 +28,30 @@ Then open the page on the phone and choose "Add to Home Screen" / "Install app".
 - **Map**: choose a place, or tap anywhere, then follow the green arrows.
 
 ## Online (parent sets up)
-Friends button → choose a parent PIN → Create online account. Then:
-- share the **friend code**; both parents approve with their PIN
+Friends button → choose a simple passcode → Create online account. Then:
+- share the **friend code** with friends and approve requests using your passcode
 - visit a friend's home, send Gold gifts (up to 50,000 a day) and preset messages
-- **account key**: enter it on another device to continue the same game. Keep it private.
+- use your friend code and passcode to restore on another device. Older account keys still work. Keep account credentials private.
 
-The database is in `supabase/migrations/`. Only the publishable key is in the code.
+The database is in `supabase/migrations/`. Only the publishable key is in the code. Enable Anonymous Sign-Ins in Supabase Auth. For a new project, run `demoon_online_v1.sql`, `demoon_visit_home.sql`, `demoon_gold_and_market.sql`, then `demoon_anonymous_accounts.sql` in the SQL Editor. For an existing project, run only migrations not already applied. Deploy the game after the migration.
+
+### Admin tools
+
+Use the Supabase SQL Editor as the project owner. Players cannot call the admin function. Find profiles with:
+
+```sql
+select friend_code, name, state->>'gold' as gold, updated_at from demoon.players order by updated_at desc;
+```
+
+Set a balance or change a name using the friend code. Omit fields with named arguments when appropriate.
+
+```sql
+select demoon.admin_update('FRIENDCODE', p_gold => 50000, p_note => 'Support adjustment');
+select demoon.admin_update('FRIENDCODE', p_name => 'New Name');
+select demoon.admin_update('FRIENDCODE', p_patch => '{"energy":100}'::jsonb);
+```
+
+`p_gold` sets the balance. If the gold migration is installed, `demoon.grant_gold('FRIENDCODE', 50000, 'Reward')` adds Gold. Admin changes are recorded in `demoon.admin_changes` and reach devices on their next sync. Short passcodes are easy to guess, so avoid sharing them alongside friend codes.
 
 ## Code
 - `js/activities.js` — jobs, penalties, dribbling, crystals, moon events
