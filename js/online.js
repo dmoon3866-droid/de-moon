@@ -74,3 +74,7 @@ export const visit = id => call('dm_visit', { p_friend: id });
 export const sendGift = (id, amount) => call('dm_send_gift', { p_friend: id, p_amount: amount });
 export const claimGifts = () => call('dm_claim_gifts');
 export const say = (id, phrase) => call('dm_say', { p_friend: id, p_phrase: phrase });
+export const listings = () => call('dm_market');
+export const listItem = (item, price) => call('dm_list_item', { p_item: item, p_price: price });
+export const buyListing = (pin, id) => call('dm_buy_listing', { p_pin: pin, p_listing: id });
+export const cancelListing = id => call('dm_cancel_listing', { p_listing: id });

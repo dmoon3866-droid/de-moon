@@ -8,7 +8,7 @@ import { createActivities } from './activities.js';
 import { loadGLB, Character, Actor } from './gltf.js';
 import { M } from './engine.js';
 import { cat, vehicle, placer } from './models.js';
-import { newState, buy, eat, spin, upgrade, daily, regen, newBadges, CATALOG } from './economy.js';
+import { newState, buy, eat, spin, upgrade, daily, regen, newBadges, CATALOG, sell, sellValue } from './economy.js';
 import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS, OUTFITS, BADGES, DAILY_REWARD, TECH } from './data.js';
 
 const $ = id => document.getElementById(id);
@@ -158,25 +158,67 @@ function purchase(item, again) {
     { text: 'Keep my Gold', label: 'No', run: again },
   ]);
 }
-const itemRows = (list, again, extra = () => null) => list.map(item => {
-  const own = state.owned.includes(item.id);
-  return { text: item.name, sub: own ? 'Owned' : `${fmt(item.price)} Gold`,
-    label: own ? extra(item)?.label ?? '✓' : 'Buy', off: own && !extra(item),
-    run: own ? extra(item)?.run : () => purchase(item, again) };
-});
+const ICONS = { rice: '🍚', noodles: '🍜', chicken: '🍗', pasta: '🍝', burger: '🍔', pizza: '🍕', sushi: '🍣',
+  okada: '🛵', horse: '🐎', motorbike: '🏍️', sedan: '🚘', jeep: '🚙', pickup: '🛻', suv: '🚐', gbike: '🏍️', gcoupe: '🏎️', bull: '🐂', bolt: '🚀',
+  starter: '🏠', cottage: '🏡', mansion: '🏘️', palace: '🏰', crater: '🌋', cliff: '🏔️', bella: '🐈',
+  rtr: '🛋️', jfr: '🛏️', mfc: '🪑', oblack: '🖤', tv: '📺', console: '🎮', telescope: '🔭', robot: '🤖',
+  fit_silver: '🥈', fit_blue: '👕', fit_ruby: '👚', fit_green: '🥋', fit_black: '🧥', fit_gold: '👑' };
+// Every shop is a market stall: awning, wallet and one card per item
+function market(title, goods) {
+  modal(title, []);
+  const add = (parent, tag, cls, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; parent.append(e); return e; };
+  add($('mbody'), 'div', 'awning');
+  add($('mbody'), 'p', 'wallet', `Your Gold: ${fmt(state.gold)}`);
+  const shelf = add($('mbody'), 'div', 'shelf');
+  for (const g of goods) {
+    const card = add(shelf, 'div', 'ware');
+    add(card, 'div', 'pic', ICONS[g.id] ?? '📦'); add(card, 'b', '', g.name); add(card, 'small', '', g.sub);
+    for (const x of g.buttons) { const b = add(card, 'button', '', x.label); b.disabled = !!x.off; b.onclick = x.run; }
+  }
+}
+const stall = (title, list, again, extra = () => null) => market(title, list.map(item => {
+  const own = state.owned.includes(item.id), use = own && extra(item);
+  return { id: item.id, name: item.name, sub: own ? 'Owned' : `${fmt(item.price)} Gold`,
+    buttons: own ? [...(use ? [use] : []), ...(sellValue(state, item.id) ? [{ label: 'Sell', run: () => sellItem(item.id, again) }] : [])]
+      : [{ label: 'Buy', off: state.gold < item.price, run: () => purchase(item, again) }] };
+}));
 const ride = item => ({ label: 'Ride', run: () => { startRide(item); close(); } });
-const ICONS = { rice: '🍚', noodles: '🍜', chicken: '🍗', pasta: '🍝', burger: '🍔', pizza: '🍕', sushi: '🍣' };
+function sellItem(id, again) {
+  const name = CATALOG[id].name;
+  modal(`Sell ${name}`, [
+    { text: `Sell to the shop for ${fmt(sellValue(state, id))} Gold`, label: 'Sell', run: () => {
+      toast(sell(state, id).msg); if (player.riding?.id === id) player.riding = null; rebuildStatic(); save(true); hud(); again(); } },
+    ...(net.online() ? [{ text: 'Or sell to friends at your price', input: 'ask', hint: 'Gold' },
+      { text: 'Held in the market until bought or cancelled', label: 'List', run: () => {
+        const ask = Number(value('ask'));
+        if (!Number.isSafeInteger(ask) || ask < 1) return toast('Type a price in whole Gold');
+        attempt(() => net.listItem(id, ask), () => { if (player.riding?.id === id) player.riding = null; hud(); playerMarket(); }); } }]
+      : [{ text: 'To sell to friends, set up Friends first' }]),
+    { text: 'Keep it', label: 'Back', run: again },
+  ]);
+}
+function playerMarket() {
+  if (!net.online()) return friendsSetup();
+  modal('Player market', [{ text: 'Loading…' }]);
+  attempt(net.listings, ({ listings }) => market('Player market', listings.map(l => ({ id: l.item, name: CATALOG[l.item]?.name ?? l.item,
+    sub: `${fmt(l.price)} Gold · ${l.mine ? 'your listing' : l.seller}`,
+    buttons: [l.mine ? { label: 'Cancel', run: () => attempt(() => net.cancelListing(l.id), playerMarket) }
+      : { label: 'Buy', off: state.gold < l.price || state.owned.includes(l.item), run: () => modal(`Buy from ${l.seller}?`, [
+        { text: `${fmt(l.price)} Gold`, input: 'pin', hint: 'Parent PIN', secret: true },
+        { text: '', label: 'Buy', run: () => attempt(() => net.buyListing(value('pin'), l.id), () => { toast('It is yours!'); hud(); playerMarket(); }) },
+        { text: '', label: 'Back', run: playerMarket }]) }] }))));
+}
 const shops = {
-  food: (name = 'Food court') => cards(`${name}: what would you like?`, FOOD.map(f => ({ icon: ICONS[f.id], name: f.name,
-    sub: `${f.price} Gold · +${f.energy}`, run: () => { toast(eat(state, f.id).msg); save(true); hud(); } }))),
-  vehicles: () => modal('Vehicle Centre', itemRows(VEHICLES, shops.vehicles, ride)),
+  food: (name = 'Food court') => market(`${name} market`, FOOD.map(f => ({ id: f.id, name: f.name, sub: `${f.price} Gold · +${f.energy} energy`,
+    buttons: [{ label: 'Eat', run: () => { toast(eat(state, f.id).msg); save(true); hud(); shops.food(name); } }] }))),
+  vehicles: () => stall('Vehicle market', VEHICLES, shops.vehicles, ride),
   homes: () => property(),
-  furniture: () => modal('Furniture and technology', itemRows([...FURNITURE, ...TECH], shops.furniture)),
-  pets: () => modal('Pet Paradise', itemRows(PETS, shops.pets)),
-  outfits: () => modal('Sports Outfit', itemRows(OUTFITS, shops.outfits, o => state.outfit === o.id ? null
-    : { label: 'Wear', run: () => { state.outfit = o.id; save(true); shops.outfits(); } })),
-  all: () => modal('Shop', [['🍕 Food', 'food'], ['👕 Outfits', 'outfits'], ['🚗 Vehicles', 'vehicles'], ['🏠 Houses', 'homes'], ['🛋️ Furniture', 'furniture'], ['🐾 Pets', 'pets']]
-    .map(([text, k]) => ({ text, label: 'Open', run: () => shops[k]() }))),
+  furniture: () => stall('Furniture and tech market', [...FURNITURE, ...TECH], shops.furniture),
+  pets: () => stall('Pet market', PETS, shops.pets),
+  outfits: () => stall('Outfit market', OUTFITS, shops.outfits, o => state.outfit === o.id ? null
+    : { label: 'Wear', run: () => { state.outfit = o.id; save(true); shops.outfits(); } }),
+  all: () => market('Moon marketplace', [['burger', 'Food', 'food'], ['fit_blue', 'Outfits', 'outfits'], ['sedan', 'Vehicles', 'vehicles'], ['cottage', 'Homes', 'homes'], ['rtr', 'Furniture', 'furniture'], ['bella', 'Pets', 'pets'], ['players', 'Player market', 'players']]
+    .map(([id, name, k]) => ({ id, name, sub: '', buttons: [{ label: 'Enter', run: () => k === 'players' ? playerMarket() : shops[k]() }] }))),
 };
 const shopFor = name => ({ 'Furniture World': 'furniture', 'Pet Paradise': 'pets', 'Vehicle Centre': 'vehicles', 'Moon Estates': 'homes', 'Sports Outfit': 'outfits' }[name] ?? 'food');
 
@@ -200,7 +242,7 @@ function property() {
     const sub = building ? `Being built: ${left(Math.max(0, state.building.readyAt - now))} left`
       : owned ? 'Yours' : rentLeft > 0 ? `Rented: ${left(rentLeft)} left`
       : `Buy ${fmt(h.price)} · Build ${fmt(estate.price(h.id, 'build'))} · Rent a day ${fmt(estate.price(h.id, 'rent'))} · Lease 30 days ${fmt(estate.price(h.id, 'lease'))}`;
-    return { text: h.name, sub, buttons };
+    return { text: `${ICONS[h.id]} ${h.name}`, sub, buttons };
   });
   const things = state.owned.filter(id => !HOUSES.some(h => h.id === id) && !id.startsWith('fit_')).map(id => CATALOG[id]?.name);
   modal('My property', [...rows, { text: 'My things', sub: things.join(', ') || 'Nothing yet' },
@@ -379,7 +421,8 @@ document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
   if (b.dataset.open === 'map') openMap();
   if (b.dataset.open === 'bag') modal('Inventory', state.owned.map(id => {
     const v = VEHICLES.find(v => v.id === id);
-    return { text: CATALOG[id]?.name ?? id, ...(v && !inCave() ? ride(v) : {}) };
+    return { text: `${ICONS[id] ?? '📦'} ${CATALOG[id]?.name ?? id}`, buttons: [...(v && !inCave() ? [ride(v)] : []),
+      ...(sellValue(state, id) ? [{ label: 'Sell', run: () => sellItem(id, () => document.querySelector('[data-open=bag]').click()) }] : [])] };
   }).concat({ text: 'Homes and property', label: 'Open', run: property }));
   if (b.dataset.open === 'menu') modal('Settings', [
     { text: 'My property', label: 'Open', run: property },

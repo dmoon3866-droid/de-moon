@@ -13,7 +13,7 @@ export function buy(state, id) {
   if (state.owned.includes(id)) return { ok: false, msg: 'You already own this' };
   if (state.gold < item.price) return { ok: false, msg: `You need ${(item.price - state.gold).toLocaleString('en')} more Gold` };
   state.gold -= item.price;
-  state.owned.push(id);
+  state.owned.push(id); state.paid[id] = item.price;
   return { ok: true, msg: `${item.name} is yours!` };
 }
 
@@ -48,6 +48,7 @@ export function upgrade(s) {
   s.outfit ??= 'fit_silver';
   s.home ??= 'starter'; s.paid ??= {}; s.tenancy ??= {}; s.building ??= null;
   if (!s.owned.includes('fit_silver')) s.owned.push('fit_silver');
+  if (!s.owned.includes(s.outfit)) s.outfit = 'fit_silver';
   return s;
 }
 
@@ -72,4 +73,20 @@ export function newBadges(state) {
   const won = BADGES.filter(b => !state.badges.includes(b.id) && b.done(state));
   for (const b of won) { state.badges.push(b.id); state.gold += b.bonus; }
   return won;
+}
+
+// Anything owned can be sold. Bought items return 70%; prizes only 4%, so spinning cannot print Gold.
+export function sellValue(s, id) {
+  const item = CATALOG[id];
+  if (!item?.price || !s.owned.includes(id)) return 0;
+  const paid = s.paid?.[id];
+  return Math.floor(paid ? Math.min(paid, item.price)*0.7 : item.price*0.04);
+}
+export function sell(s, id) {
+  const value = sellValue(s, id);
+  if (!value) return { ok: false, msg: 'This cannot be sold' };
+  s.gold += value; s.owned.splice(s.owned.indexOf(id), 1); delete s.paid[id];
+  if (s.outfit === id) s.outfit = 'fit_silver';
+  if (s.home === id && !((s.tenancy[id] ?? 0) > Date.now())) s.home = 'starter';
+  return { ok: true, msg: `Sold for ${value.toLocaleString('en')} Gold` };
 }

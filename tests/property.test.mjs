@@ -10,9 +10,9 @@ test('buy then sell returns 70%, and you fall back to the starter house', () => 
   assert.equal(s.gold, 9_700_000);
   assert.equal(s.home, 'starter');
 });
-test('won homes and the starter cannot be sold', () => {
+test('won homes sell for 4%, the starter cannot be sold', () => {
   const s = rich(); spin(s, () => 0.9999);
-  assert.equal(saleValue(s, 'palace'), 0);
+  assert.equal(saleValue(s, 'palace'), 12_000_000);
   assert.equal(sellHome(s, 'starter').ok, false);
 });
 test('a rental ends after a day', () => {

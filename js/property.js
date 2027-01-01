@@ -1,5 +1,6 @@
 // Homes: buy, rent, lease, build and sell. Pure rules, so they can be tested.
 import { HOUSES } from './data.js';
+import { sellValue, sell } from './economy.js';
 
 export const DEALS = { rent: { share: 0.01, hours: 24 }, lease: { share: 0.15, hours: 24*30 }, build: { share: 0.75, minutes: 5 }, sell: { share: 0.7 } };
 export const price = (id, deal) => Math.round(HOUSES.find(h => h.id === id).price*(DEALS[deal]?.share ?? 1));
@@ -33,15 +34,7 @@ export function buildHomeJob(s, id, now = Date.now()) {
   s.building = { id, cost, readyAt: now + DEALS.build.minutes*60_000 };
   return { ok: true, msg: `Builders started. Ready in ${DEALS.build.minutes} minutes` };
 }
-// Only homes paid for with Gold can be sold, for less than was paid (so prizes cannot be farmed)
-export const saleValue = (s, id) => s.owned.includes(id) && s.paid[id] ? Math.round(s.paid[id]*DEALS.sell.share) : 0;
-export function sellHome(s, id) {
-  const value = saleValue(s, id);
-  if (!value) return { ok: false, msg: 'This home cannot be sold' };
-  s.gold += value; s.owned.splice(s.owned.indexOf(id), 1); delete s.paid[id];
-  if (!usable(s, s.home)) s.home = 'starter';
-  return { ok: true, msg: `Sold for ${value.toLocaleString('en')} Gold` };
-}
+export { sellValue as saleValue, sell as sellHome };
 export function moveIn(s, id, now = Date.now()) {
   if (!usable(s, id, now)) return { ok: false, msg: 'Buy, rent or build it first' };
   s.home = id; return { ok: true, msg: 'Moved in' };
