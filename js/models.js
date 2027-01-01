@@ -62,6 +62,50 @@ export function vehicle(r, set, x, y, z, ry, v, spin = 0) {
     P('cyl', px, d/2, pz, d*0.6, 0.37, d*0.6, chrome, MAT.metal, 0.9, 0, Math.PI/2);
     P('box', px, d/2, pz, 0.39, d*0.55, 0.07, tyre, MAT.plain, 0.1, spin);
   };
+  if (v.type === 'bus') {
+    P('box', 0, 1.65, 0, 2.5, 2.2, 7, c, MAT.metal, 0.8); P('box', 0, 2.85, 0, 2.4, 0.22, 6.6, chrome, MAT.metal, 0.9);
+    P('box', 0, 2.1, 0, 2.56, 0.85, 6, glass, MAT.plain, 1); P('box', 0, 1.9, 3.52, 2.2, 1.2, 0.06, glass, MAT.plain, 1);
+    for (const s of [-1, 1]) { wheel(s*1.22, 2.3, 1); wheel(s*1.22, -2.3, 1); P('box', s*0.8, 0.85, 3.55, 0.45, 0.18, 0.08, [0.9,0.95,1], MAT.glow); }
+    return;
+  }
+  if (v.type === 'train') {
+    for (const [i, at] of [0, -7.4].entries()) {
+      P('box', 0, 1.9, at, 2.7, 2.6, 7, i ? [0.85,0.87,0.92] : c, MAT.metal, 0.9); P('box', 0, 2.25, at, 2.76, 0.9, 5.8, glass, MAT.plain, 1);
+      P('box', 0, 1.2, at, 2.74, 0.16, 7, [0.2,0.6,1], MAT.glow);
+      for (const s of [-1, 1]) for (const e of [-2.4, 2.4]) wheel(s*1.1, at + e, 0.8);
+    }
+    P('sphere', 0, 1.9, 3.5, 2.6, 2.4, 2.2, c, MAT.metal, 0.9); P('sphere', 0, 2.4, 4.2, 1.6, 0.9, 0.8, glass, MAT.plain, 1);
+    return;
+  }
+  if (v.type === 'heli') {
+    P('sphere', 0, 1.7, 0.2, 2.4, 2.1, 3.6, c, MAT.metal, 0.9); P('sphere', 0, 1.85, 1.3, 2, 1.5, 1.7, glass, MAT.plain, 1);
+    P('box', 0, 1.9, -2.8, 0.45, 0.45, 3, c, MAT.metal, 0.9); P('box', 0, 2.5, -4.2, 0.12, 1.4, 0.6, c, MAT.metal, 0.9);
+    P('cyl', 0, 2.95, 0, 0.25, 0.5, 0.25, chrome, MAT.metal);
+    for (const a of [0, Math.PI/2]) P('box', 0, 3.2, 0, 7.2, 0.06, 0.34, tyre, MAT.plain, 0.3, 0, 0, spin*5 + a);
+    for (const s of [-1, 1]) { P('box', s*1.1, 0.25, 0.2, 0.16, 0.12, 3.4, chrome, MAT.metal); P('box', s*0.9, 0.7, 0.2, 0.1, 0.9, 0.1, chrome, MAT.metal); }
+    return;
+  }
+  if (v.type === 'jet' || v.type === 'ship') {
+    const ship = v.type === 'ship';
+    P('sphere', 0, 1.8, 0, ship ? 3 : 2, ship ? 2.6 : 1.9, 9, c, MAT.metal, 0.9); P('sphere', 0, 2.4, 2.6, 1.3, 0.9, 2, glass, MAT.plain, 1);
+    for (const s of [-1, 1]) {
+      P('box', s*(ship ? 2.2 : 2.9), 1.6, -0.8, ship ? 2.4 : 4.4, 0.18, ship ? 3 : 1.8, c, MAT.metal, 0.9, 0, 0, s*0.35);
+      P('box', s*1.4, 2, -3.8, 1.8, 0.12, 0.9, c, MAT.metal, 0.9);
+      P('sphere', s*0.75, 1.7, -4.4, 0.7, 0.7, 0.9, ship ? [1,0.55,0.15] : [0.35,0.75,1], MAT.glow);
+      P('box', s*0.9, 0.5, -0.5, 0.14, 1, 0.14, chrome, MAT.metal);
+    }
+    P('box', 0, 3.1, -3.6, 0.14, 1.8, 1.4, ship ? [0.95,0.25,0.3] : [0.2,0.4,0.9], MAT.metal, 0.9);
+    return;
+  }
+  if (v.type === 'police' || v.type === 'taxi') {
+    vehicle(r, set, x, y, z, ry, { type: 'suv', color: v.color }, spin);
+    if (v.type === 'taxi') { P('box', 0, 2.6, -0.4, 0.8, 0.34, 0.4, [1,0.9,0.3], MAT.glow); return; }
+    P('box', 0, 0.82, 0, 2.02, 0.28, 3.2, [0.95,0.96,1], MAT.plain, 0.6);
+    const flash = Math.floor(spin*2) % 2;
+    P('box', -0.3, 2.62, -0.4, 0.55, 0.2, 0.34, flash ? [1,0.1,0.1] : [0.35,0.03,0.03], MAT.glow);
+    P('box', 0.3, 2.62, -0.4, 0.55, 0.2, 0.34, flash ? [0.03,0.08,0.35] : [0.15,0.35,1], MAT.glow);
+    return;
+  }
   if (v.type === 'horse') {
     P('sphere', 0, 1.15, 0, 0.75, 0.8, 1.7, c);
     P('cyl', 0, 1.6, 0.75, 0.34, 0.9, 0.34, c, MAT.plain, 0.2, 0.6);

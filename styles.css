@@ -75,9 +75,16 @@ h2{margin:0 40px 12px 0;font-size:20px}
 @media (max-width:900px),(max-height:500px){#title{display:none}}
 @media (max-width:760px){#top{gap:3px}#top button{width:40px}#quick button{padding:6px 9px;font-size:12px}#quick{bottom:28px}}
 @media (max-width:620px){#quick{left:auto;transform:none;right:16px;bottom:100px;flex-direction:column}}
-.awning{height:18px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(90deg,#e5484d 0 28px,#fff 28px 56px)}
-.wallet{margin:8px 0;color:#ffd66b;font-weight:700}
-.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-.ware{display:flex;flex-direction:column;gap:5px;text-align:center;padding:8px;border-radius:14px;background:#141d4d;border-bottom:5px solid #8a5a2b}
-.ware .pic{font-size:52px;line-height:1.5;border-radius:10px;background:radial-gradient(circle,#5b7cff,#1b2360)}
-.ware small{color:#cdd8ff;flex:1}
+.awning{height:26px;margin:0 -6px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(90deg,#e5484d 0 30px,#fff4ec 30px 60px);position:relative}
+.awning::after{content:'';position:absolute;left:0;right:0;top:100%;height:12px;background:radial-gradient(circle at 15px 0,#e5484d 14px,#0000 15px) 0 0/60px 12px repeat-x,radial-gradient(circle at 15px 0,#fff4ec 14px,#0000 15px) 30px 0/60px 12px repeat-x}
+#modal.market .panel{width:min(760px,100%);background:linear-gradient(#2a1c3ef2,#160f2cf2)}
+.wallet{margin:18px 0 10px;color:#ffd66b;font-weight:700;font-size:16px}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(134px,1fr));gap:14px 10px}
+.ware{display:flex;flex-direction:column;gap:6px;text-align:center;padding:8px 8px 10px;border-radius:14px 14px 4px 4px;background:linear-gradient(#253070,#161d4a);border-bottom:8px solid #a96f36;box-shadow:0 6px 0 #5f3b1c,0 8px 14px #0008}
+.ware .pic{border-radius:10px;background:radial-gradient(circle at 50% 40%,#fff7,#7ea2ff33 60%,#1b236000);aspect-ratio:1.15}
+.pic svg{width:100%;height:100%;filter:drop-shadow(0 5px 4px #0007)}
+.ware b{flex:1}
+.ware .tag{align-self:center;background:#ffd66b;color:#4a2a00;font-weight:700;border-radius:20px;padding:3px 10px;font-size:11px}
+.thumb{width:46px;height:46px;flex:none;margin-right:8px}
+.thumb svg{width:100%;height:100%}
+.row .thumb+span{flex:1}

@@ -36,7 +36,7 @@ export function buildWorld(r, withSigns = true) {
   const put = (mesh, x, y, z, s = 1, ry = 0) => r.add('fixed', mesh, M.trs(x, y, z, s, s, s, ry), [1,1,1], MAT.model);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-  add('box', 0, -1.2, 0, 900, 2, 900, [0.34,0.35,0.38], MAT.moon, 0);
+  add('box', 0, -1.2, 0, 2600, 2, 2600, [0.34,0.35,0.38], MAT.moon, 0);
   // City paving, with the glowing boulevard leading to the mall
   for (let x = -92; x <= 92; x += 8) for (let z = -160; z <= 80; z += 8)
     put(x === 0 && z > -30 ? 'path' : 'tile', x, -0.07, z);

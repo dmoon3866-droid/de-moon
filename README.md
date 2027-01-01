@@ -27,6 +27,11 @@ Then open the page on the phone and choose "Add to Home Screen" / "Install app".
 - **My property** (desk at home, or Settings): buy, build (5 minutes), rent (1 day), lease (30 days), sell (70% back) and move in.
 - **Map**: choose a place, or tap anywhere, then follow the green arrows.
 
+## Towns, government jobs and transport
+- **Places**: AT6 City (Mall District) and Unity City (the capital) in Central Moon State, and Tranquility Town (Crater Coast) in Tranquility State.
+- **Government jobs** (Unity City offices, Jobs board or Settings → My career): police officer, traffic warden, judge, lawmaker, military officer, civil servant, maintenance engineer and bus driver. Every 3 shifts brings a promotion and better pay.
+- **Transport**: bus, taxi (from the map), train, helicopter, jet and space ship. Go home from another town is a free train ride.
+
 ## Online (parent sets up)
 Friends button → choose a simple passcode → Create online account. Then:
 - share the **friend code** with friends and approve requests using your passcode
@@ -66,6 +71,8 @@ select demoon.admin_update('FRIENDCODE', p_patch => '{"energy":100}'::jsonb);
 ## Code
 - `js/activities.js` — jobs, penalties, dribbling, crystals, moon events
 - `js/online.js` — cloud save and friends (Supabase)
+- `js/towns.js`, `js/transport.js`, `js/careers.js` — towns, stations, fares and government jobs
+- `js/icons.js` — marketplace pictures
 - `js/rooms.js` — the rooms behind the portals
 - `js/property.js` — buy, rent, lease, build and sell rules
 - `js/nav.js` — route finding for the map guide and Go home

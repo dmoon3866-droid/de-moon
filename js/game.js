@@ -2,6 +2,10 @@ import { Renderer, MAT } from './engine.js';
 import { buildWorld, buildHome, loadPlaza, doorOf, HOME_PLOTS, HATCH, CAVE, PILGRIMAGE } from './world.js';
 import { buildRooms, rooms, roomAt, FOOD_PORTAL, ARENA_PORTAL } from './rooms.js';
 import { makeNav } from './nav.js';
+import { ZONES, zoneAt, MODES, STATIONS, stationsFrom, fare, payFare } from './transport.js';
+import * as jobs from './careers.js';
+import { buildTowns, PATROLS } from './towns.js';
+import { art } from './icons.js';
 import * as estate from './property.js';
 import * as net from './online.js';
 import { createActivities } from './activities.js';
@@ -41,7 +45,9 @@ $('loadbar').style.width = '100%';
 setTimeout(() => { $('splash').classList.add('gone'); setTimeout(() => $('splash').remove(), 700); }, Math.max(300, 1800 - performance.now()));
 
 const { solids, spots } = buildWorld(r);
-let homeWalls = [], roomSpots = [], route = null;
+let homeWalls = [], roomSpots = [], townSolids = [], townSpots = [], navs = {};
+const zone = () => zoneAt(player.z);
+const route = (from, to) => (navs[zoneAt(from.z)] ??= makeNav([...solids, ...townSolids, ...homeWalls], ZONES[zoneAt(from.z)].bounds))(from, to);
 const homeNow = () => visiting
   ? { id: visiting.home ?? 'starter', owned: visiting.owned ?? [], badges: [] }
   : { id: state?.home ?? 'starter', owned: state?.owned ?? [], badges: state?.badges ?? [] };
@@ -52,9 +58,11 @@ function rebuildStatic() {                      // homes appear when owned or re
   buildWorld(r, false);                         // signs only need creating once
   homeWalls = [];
   for (const h of usableHomes()) homeWalls.push(...buildHome(r, 'fixed', h.id).walls);
+  const towns = buildTowns(r, !signsMade);
+  townSolids = towns.solids; townSpots = towns.spots;
   const inside = buildRooms(r, homeNow(), !signsMade);
   signsMade = true; roomSpots = inside.spots; homeWalls.push(...inside.solids);
-  route = makeNav([...solids, ...homeWalls]);
+  navs = {};
   r.upload('fixed');
 }
 rebuildStatic();
@@ -65,6 +73,7 @@ const cam = { yaw: 0, pitch: 0.24, dist: 7 };
 const steer = { yaw: null, input: 0 };          // the direction frame while a move is held
 let face = false, touched = 0;
 let guide = null;                               // { dest, auto, path, timer }
+let trip = null, shift = null;                  // a ride on public transport; a career shift
 let sitting = null, sleeping = null, fading = false, nightTold = false;
 const keys = {}, stick = { x: 0, y: 0, id: null };
 let running = false, playing = false, shot = null, cooldown = 0, dayTime = 60, shopNear = null;
@@ -108,6 +117,8 @@ function hud() {
   $('energy').style.width = state.energy + '%'; $('energytext').textContent = `${Math.round(state.energy)}/100 energy`;
   const status = act.status();
   $('quest').textContent = visiting ? `🏠 Visiting ${visiting.name}. Use the exit portal or Go Home.`
+    : trip ? `${MODES[trip.mode].icon} Travelling…`
+    : shift ? `${jobs.career(shift.id).icon} ${shift.steps[shift.step].label} (${shift.step + 1}/${shift.steps.length})`
     : guide ? `🧭 ${guide.auto ? 'Walking' : 'Follow the arrows'} to ${guide.dest.name}`
     : status || (!state.mallVisited ? `❗ Visit AT6 Mall. Reward: ${fmt(REWARDS.mallQuest)} Gold` : 'Earn Gold: jobs board, sports, underground');
 }
@@ -118,12 +129,13 @@ function celebrate() {
   for (const b of newBadges(state)) setTimeout(() => toast(`${b.icon} Badge: ${b.name}  +${fmt(b.bonus)} Gold`), 2700);
 }
 function modal(title, rows) {
-  $('modal').classList.remove('map');
+  $('modal').classList.remove('map', 'market');
   $('mtitle').textContent = title; $('mbody').replaceChildren();
   for (const row of rows) {
     const div = document.createElement('div'); div.className = 'row';
     const text = document.createElement('span'); text.textContent = row.text;
     if (row.sub) { const s = document.createElement('small'); s.textContent = row.sub; text.append(s); }
+    if (row.art) { const pic = document.createElement('span'); pic.className = 'thumb'; pic.innerHTML = art(row.art); div.append(pic); }
     div.append(text);
     if (row.input) { const i = document.createElement('input'); i.id = row.input; i.placeholder = row.hint ?? ''; i.maxLength = 40;
       i.autocomplete = 'off'; if (row.secret) { i.type = 'password'; i.inputMode = 'numeric'; } div.append(i); }
@@ -158,21 +170,17 @@ function purchase(item, again) {
     { text: 'Keep my Gold', label: 'No', run: again },
   ]);
 }
-const ICONS = { rice: '🍚', noodles: '🍜', chicken: '🍗', pasta: '🍝', burger: '🍔', pizza: '🍕', sushi: '🍣',
-  okada: '🛵', horse: '🐎', motorbike: '🏍️', sedan: '🚘', jeep: '🚙', pickup: '🛻', suv: '🚐', gbike: '🏍️', gcoupe: '🏎️', bull: '🐂', bolt: '🚀',
-  starter: '🏠', cottage: '🏡', mansion: '🏘️', palace: '🏰', crater: '🌋', cliff: '🏔️', bella: '🐈',
-  rtr: '🛋️', jfr: '🛏️', mfc: '🪑', oblack: '🖤', tv: '📺', console: '🎮', telescope: '🔭', robot: '🤖',
-  fit_silver: '🥈', fit_blue: '👕', fit_ruby: '👚', fit_green: '🥋', fit_black: '🧥', fit_gold: '👑' };
 // Every shop is a market stall: awning, wallet and one card per item
 function market(title, goods) {
   modal(title, []);
+  $('modal').classList.add('market');
   const add = (parent, tag, cls, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; parent.append(e); return e; };
   add($('mbody'), 'div', 'awning');
   add($('mbody'), 'p', 'wallet', `Your Gold: ${fmt(state.gold)}`);
   const shelf = add($('mbody'), 'div', 'shelf');
   for (const g of goods) {
     const card = add(shelf, 'div', 'ware');
-    add(card, 'div', 'pic', ICONS[g.id] ?? '📦'); add(card, 'b', '', g.name); add(card, 'small', '', g.sub);
+    add(card, 'div', 'pic').innerHTML = art(g.id); add(card, 'b', '', g.name); if (g.sub) add(card, 'small', 'tag', g.sub);
     for (const x of g.buttons) { const b = add(card, 'button', '', x.label); b.disabled = !!x.off; b.onclick = x.run; }
   }
 }
@@ -242,7 +250,7 @@ function property() {
     const sub = building ? `Being built: ${left(Math.max(0, state.building.readyAt - now))} left`
       : owned ? 'Yours' : rentLeft > 0 ? `Rented: ${left(rentLeft)} left`
       : `Buy ${fmt(h.price)} · Build ${fmt(estate.price(h.id, 'build'))} · Rent a day ${fmt(estate.price(h.id, 'rent'))} · Lease 30 days ${fmt(estate.price(h.id, 'lease'))}`;
-    return { text: `${ICONS[h.id]} ${h.name}`, sub, buttons };
+    return { art: h.id, text: h.name, sub, buttons };
   });
   const things = state.owned.filter(id => !HOUSES.some(h => h.id === id) && !id.startsWith('fit_')).map(id => CATALOG[id]?.name);
   modal('My property', [...rows, { text: 'My things', sub: things.join(', ') || 'Nothing yet' },
@@ -254,6 +262,93 @@ function invite() {
   attempt(net.social, data => modal('Invite a friend', data.friends.length
     ? data.friends.map(f => ({ text: f.name, label: 'Invite', run: () => attempt(() => net.say(f.id, 1), () => toast(`Invitation sent to ${f.name}`)) }))
     : [{ text: 'Add friends first with the Friends button' }]));
+}
+
+// ---------- Careers ----------
+function careersBoard(office) {
+  const list = jobs.CAREERS.filter(c => !office || c.office === office);
+  modal(office ?? 'Government and public service jobs', [
+    ...(shift ? [{ text: `On duty: ${jobs.title(state, shift.id)}`, label: 'Stop shift', run: () => { endShift(); close(); hud(); } }] : []),
+    ...list.map(c => ({ text: `${c.icon} ${c.name} · ${jobs.title(state, c.id)}`, sub: `${c.info}. Pays ${fmt(jobs.pay(state, c.id))} Gold · ${c.office}`,
+      label: zone() === 'unity' ? 'Start shift' : 'How to get there', off: !!shift,
+      run: () => zone() === 'unity' ? startShift(c.id) : openMap() })),
+  ]);
+}
+function startShift(id) {
+  act.stop(); close(); guide = null;
+  shift = jobs.startShift(state, id);
+  const c = jobs.career(id);
+  if (c.ride) { player.riding = { id: `work_${id}`, ...c.ride }; player.y = 0; }
+  toast(`${c.icon} Shift started. Follow the green beam.`); guideToStep();
+}
+function guideToStep() {
+  const step = shift.steps[shift.step];
+  if (zone() !== 'unity' || roomAt(player.x) || Math.hypot(player.x - step.x, player.z - step.z) < 3) return;
+  guide = { dest: { name: step.label, x: step.x, z: step.z }, auto: false, path: route(player, step) ?? [[step.x, step.z]], timer: 1 };
+}
+function endShift() {
+  if (player.riding?.id.startsWith('work_')) player.riding = null;
+  shift = null; guide = null;
+}
+function doStep() {
+  const step = shift.steps[shift.step];
+  const finish = choice => {
+    const res = jobs.advance(state, shift, choice);
+    if (!res.ok) return toast(res.msg);
+    close(); guide = null;
+    if (!res.finished) { toast('✅ Done. On to the next one.'); guideToStep(); return hud(); }
+    const name = jobs.title(state, shift.id); endShift();
+    reward(res.gold, res.promoted ? `🎉 Promoted to ${res.promoted}!` : `Shift complete, ${name}!`);
+  };
+  if (!step.ask) return finish();
+  const [question, answers] = step.ask;
+  modal(step.label, [{ text: question }, ...answers.map((a, i) => ({ text: a, label: 'Choose', run: () => finish(i) }))]);
+}
+
+// ---------- Transport ----------
+const rides = {
+  bus: { type: 'bus', color: [0.1, 0.5, 0.85] }, taxi: { type: 'taxi', color: [0.98, 0.75, 0.05] }, train: { type: 'train', color: [0.8, 0.15, 0.2] },
+  heli: { type: 'heli', color: [0.95, 0.5, 0.1] }, jet: { type: 'jet', color: [0.9, 0.92, 0.97] }, ship: { type: 'ship', color: [0.75, 0.78, 0.9] },
+};
+function travel(mode, from, to, free = false) {
+  const toZone = zoneAt(to.z);
+  if (!free) { const res = payFare(state, mode, zoneAt(from.z), toZone); if (!res.ok) return toast(res.msg); toast(res.msg); save(true); }
+  close(); act.stop(); endShift(); sitting = null; player.riding = null;
+  trip = { mode, from: { x: from.x, z: from.z }, to, t: 0, phase: 'out' }; stopInput(); hud();
+}
+function boardAt(station) {
+  const m = MODES[station.mode];
+  modal(`${m.icon} ${station.name}`, [{ text: `${m.name} from ${ZONES[station.zone].name}`, sub: `${ZONES[station.zone].lga}, ${ZONES[station.zone].state}` },
+    ...stationsFrom(station).map(s => ({ text: s.name, sub: `${ZONES[s.zone].name} · ${fmt(fare(s.mode, station.zone, s.zone))} Gold`,
+      label: 'Travel', off: state.gold < fare(s.mode, station.zone, s.zone), run: () => travel(s.mode, station, s) }))]);
+}
+function callTaxi() {
+  if (roomAt(player.x)) return toast('Taxis wait outside. Step out first.');
+  const here = zone();
+  modal('🚕 Call a taxi', [...places().map(p => ({ text: `${p.icon} ${p.name}`, sub: `${fmt(fare('taxi', here, here))} Gold`, label: 'Go',
+    run: () => travel('taxi', player, p) })),
+    ...Object.entries(ZONES).filter(([k]) => k !== here).map(([k, z]) => ({ text: `🏙️ ${z.name}`, sub: `${fmt(fare('taxi', here, k))} Gold`, label: 'Go',
+      run: () => travel('taxi', player, z.centre) }))]);
+}
+// The vehicle leaves, the screen fades, then it arrives
+function moveTrip(dt) {
+  trip.t += dt;
+  const air = trip.mode === 'heli' || trip.mode === 'jet' || trip.mode === 'ship';
+  const out = trip.phase === 'out', point = out ? trip.from : trip.to;
+  const k = out ? Math.min(1, trip.t/2.6) : Math.max(0, 1 - trip.t/2.4), away = k*k;
+  const dir = trip.mode === 'train' ? [0, 1] : trip.mode === 'heli' ? [0.25, 0] : [point.x > 0 ? -1 : 1, 0];
+  const reach = air ? (trip.mode === 'heli' ? 12 : 45) : trip.mode === 'train' ? 24 : 30;
+  const offset = out ? away*reach : -away*reach;
+  player.x = point.x + dir[0]*offset + (trip.mode === 'train' ? -5.2 : 0); player.z = point.z + dir[1]*offset;
+  player.y = air ? away*(trip.mode === 'ship' ? 60 : 26) : 0;
+  player.ry = Math.atan2(dir[0] || 1e-3, dir[1]); player.move = 0;
+  cam.yaw = turn(cam.yaw, player.ry + Math.PI*0.75, Math.min(1, dt*2)); cam.pitch = 0.25; steer.yaw = null;
+  if (out && trip.t > 2.6 && !fading) fade(() => { trip.phase = 'in'; trip.t = 0; });
+  else if (!out && trip.t > 2.4) {
+    const { to, mode } = trip; trip = null;
+    Object.assign(player, { x: to.x, z: to.z, y: 0, vy: 0 }); cam.yaw = player.ry + Math.PI;
+    const z = ZONES[zoneAt(to.z)]; toast(`${MODES[mode].icon} Welcome to ${to.name ?? z.name}, ${z.name}`);
+  }
 }
 
 // ---------- Rooms and portals ----------
@@ -292,7 +387,15 @@ function wake() {
 }
 
 // ---------- Map and guide ----------
-const places = () => [
+const places = () => {
+  const z = roomAt(player.x) ? 'at6' : zone(), stations = STATIONS.filter(s => s.zone === z).map(s => ({ icon: MODES[s.mode].icon, name: s.name, x: s.x, z: s.z }));
+  return [...(z === 'at6' ? cityPlaces() : z === 'unity' ? [
+    { icon: '🏛️', name: 'Government House', x: 0, z: 547 }, { icon: '📜', name: 'House of Assembly', x: -45, z: 579 }, { icon: '⚖️', name: 'High Court', x: 45, z: 579 },
+    { icon: '👮', name: 'Police Headquarters', x: -45, z: 634 }, { icon: '🚦', name: 'Transport Ministry', x: 45, z: 634 }, { icon: '🗂️', name: 'Secretariat', x: -26, z: 533 },
+    { icon: '🎖️', name: 'Military Base', x: -66, z: 675 }, { icon: '🔧', name: 'Maintenance Depot', x: 45, z: 670 },
+  ] : [{ icon: '🛍️', name: 'Town Market', x: 20, z: -687 }, { icon: '🏛️', name: 'Town Hall', x: 0, z: -739 }, { icon: '🔭', name: 'Observatory', x: -24, z: -733 }]), ...stations];
+};
+const cityPlaces = () => [
   { icon: '🏠', name: 'Home', ...residence() }, { icon: '🏬', name: 'AT6 Mall', x: 0, z: -38 },
   { icon: '🍔', name: 'Food Hall', ...FOOD_PORTAL }, { icon: '🏀', name: 'Sports Arena', ...ARENA_PORTAL },
   { icon: '🚗', name: 'Vehicle Centre', x: -28, z: 14 }, { icon: '📦', name: 'Jobs', x: -14, z: 33 },
@@ -301,6 +404,7 @@ const places = () => [
   { icon: '🕊️', name: 'Pilgrimage', x: 0, z: 65 }, { icon: '💎', name: 'Underground', x: HATCH.x + 3, z: HATCH.z },
 ];
 function setGuide(dest, auto) {
+  if (trip) return;
   if (roomAt(player.x)) {
     if (dest.name === 'Home' && roomAt(player.x) === 'home' && !visiting) return toast('You are already home');
     return fade(() => { leave(); setGuide(dest, auto); });
@@ -312,17 +416,26 @@ function setGuide(dest, auto) {
   toast(auto ? `Walking to ${dest.name}. Move to stop.` : `Follow the arrows to ${dest.name}`);
 }
 function stopGuide(msg) { guide = null; if (msg) toast(msg); hud(); }
-const goHomeNow = () => { if (playing) { visiting && !roomAt(player.x) && (visiting = null, rebuildStatic()); setGuide(places()[0], true); } };
+function goHomeNow() {
+  if (!playing || trip) return;
+  if (visiting && !roomAt(player.x)) { visiting = null; rebuildStatic(); }
+  const home = { name: 'Home', ...residence() };
+  // from another town the ride home is free
+  if (!roomAt(player.x) && zone() !== 'at6') { endShift(); return travel('train', player, STATIONS.find(s => s.mode === 'train' && s.zone === 'at6'), true); }
+  setGuide(home, true);
+}
 
-const BOUNDS = { x0: -98, x1: 98, z0: -163, z1: 86 };
 function openMap() {
   modal('Moon map', []);
   $('modal').classList.add('map');
-  const c = document.createElement('canvas'); c.id = 'bigmap'; c.width = 588; c.height = 747; $('mbody').append(c);
-  const g = c.getContext('2d'), k = 3, P = (x, z) => [(x - BOUNDS.x0)*k, (z - BOUNDS.z0)*k];
+  const key = roomAt(player.x) ? 'at6' : zone(), Z = ZONES[key], B = Z.bounds;
+  $('mtitle').textContent = `Map: ${Z.name}, ${Z.state}`;
+  const k = 588/(B.x1 - B.x0 + 4);
+  const c = document.createElement('canvas'); c.id = 'bigmap'; c.width = 588; c.height = Math.round((B.z1 - B.z0 + 4)*k); $('mbody').append(c);
+  const g = c.getContext('2d'), ox = B.x0 - 2, oz = B.z0 - 2, P = (x, z) => [(x - ox)*k, (z - oz)*k];
   g.fillStyle = '#111b45'; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#5566aa';
-  for (const b of [...solids, ...homeWalls]) if (b.x0 < 100) g.fillRect(...P(b.x0, b.z0), (b.x1-b.x0)*k, (b.z1-b.z0)*k);
+  for (const b of [...solids, ...townSolids, ...homeWalls]) if (b.x0 < 100 && zoneAt(b.z0) === key) g.fillRect(...P(b.x0, b.z0), (b.x1-b.x0)*k, (b.z1-b.z0)*k);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const p of places()) {
     const [x, y] = P(p.x, p.z);
@@ -334,19 +447,22 @@ function openMap() {
   const me = roomAt(player.x) ? outsideOf(roomAt(player.x)) : player, [mx, my] = P(me.x, me.z);
   g.fillStyle = '#ff5ad1'; g.beginPath(); g.arc(mx, my, 9, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
   c.onclick = e => {
-    const b = c.getBoundingClientRect(), x = (e.clientX - b.x)/b.width*c.width/k + BOUNDS.x0, z = (e.clientY - b.y)/b.height*c.height/k + BOUNDS.z0;
+    const b = c.getBoundingClientRect(), x = (e.clientX - b.x)/b.width*c.width/k + ox, z = (e.clientY - b.y)/b.height*c.height/k + oz;
     const near = places().find(p => Math.hypot(p.x - x, p.z - z) < 8);
     setGuide(near ?? { name: 'your pin', x, z }, false);
   };
   const list = document.createElement('div'); list.className = 'chips';
   for (const p of places()) { const b = document.createElement('button'); b.textContent = `${p.icon} ${p.name}`; b.onclick = () => setGuide(p, false); list.append(b); }
+  const taxi = document.createElement('button'); taxi.textContent = '🚕 Call a taxi'; taxi.onclick = callTaxi; list.prepend(taxi);
+  for (const [other, z] of Object.entries(ZONES)) if (other !== key) { const b = document.createElement('button'); b.textContent = `🏙️ To ${z.name}`; b.onclick = callTaxi; list.append(b); }
   if (guide) { const b = document.createElement('button'); b.textContent = '✖ Stop guide'; b.onclick = () => { stopGuide(); close(); }; list.append(b); }
   $('mbody').append(list);
 }
 
 function jobsBoard() {
-  cards('Jobs board', act.jobs.map(j => ({ icon: j.icon, name: j.name, sub: j.info, off: j.need && !j.need(),
-    run: () => { j.start(); close(); hud(); } })));
+  cards('Jobs board', [...act.jobs.map(j => ({ icon: j.icon, name: j.name, sub: j.info, off: j.need && !j.need(),
+    run: () => { j.start(); close(); hud(); } })),
+    { icon: '🏛️', name: 'Government jobs', sub: 'Police, courts, military and more in Unity City', run: () => careersBoard() }]);
 }
 
 // ---------- Friends (online) ----------
@@ -424,11 +540,12 @@ document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
   if (b.dataset.open === 'map') openMap();
   if (b.dataset.open === 'bag') modal('Inventory', state.owned.map(id => {
     const v = VEHICLES.find(v => v.id === id);
-    return { text: `${ICONS[id] ?? '📦'} ${CATALOG[id]?.name ?? id}`, buttons: [...(v && !inCave() ? [ride(v)] : []),
+    return { art: id, text: CATALOG[id]?.name ?? id, buttons: [...(v && !inCave() ? [ride(v)] : []),
       ...(sellValue(state, id) ? [{ label: 'Sell', run: () => sellItem(id, () => document.querySelector('[data-open=bag]').click()) }] : [])] };
   }).concat({ text: 'Homes and property', label: 'Open', run: property }));
   if (b.dataset.open === 'menu') modal('Settings', [
     { text: 'My property', label: 'Open', run: property },
+    { text: 'My career', label: 'Open', run: () => careersBoard() },
     { text: 'Stop the current job or game', label: 'Stop', off: !act.job && !act.game, run: () => { act.stop(); hud(); close(); } },
     { text: 'My badges', label: 'Show', run: () => modal('Badges', BADGES.map(x => ({ text: `${x.icon} ${x.name}`,
       sub: state.badges.includes(x.id) ? 'Earned' : `Reward ${fmt(x.bonus)} Gold` }))) },
@@ -445,7 +562,8 @@ function nearest() {
   const at = (x, z, d) => Math.hypot(player.x - x, player.z - z) < d;
   const doing = act.action();
   if (doing) return doing;
-  if (sleeping || fading) return null;
+  if (sleeping || fading || trip) return null;
+  if (shift) { const s = shift.steps[shift.step]; if (zone() === 'unity' && at(s.x, s.z, 3.5)) return { label: s.label, run: doStep }; }
   if (sitting) return { label: 'Stand up', run: () => { place(sitting.from.x, sitting.from.z, Math.PI); sitting = null; } };
   if (roomAt(player.x)) for (const s of roomSpots) if (at(s.x, s.z, s.r)) {
     if (s.type === 'leave') return { label: 'Go outside', run: () => fade(leave) };
@@ -460,7 +578,18 @@ function nearest() {
   const hatch = at(HATCH.x, HATCH.z, 4.5);
   if (hatch && player.riding?.id === 'jeep') return { label: 'Drive down to the underground base', run: () => {
     fade(() => { place(CAVE.x, CAVE.z + CAVE.half - 4, Math.PI); toast('Welcome to the secret base'); }); } };
+  if (player.riding?.id.startsWith('work_')) return null;
   if (player.riding) return { label: `Get off ${player.riding.name}`, run: () => { player.riding = null; } };
+  if (!roomAt(player.x)) for (const s of townSpots) if (at(s.x, s.z, s.r)) {
+    if (s.type === 'townshop') return { label: 'Shop at the Town Market', run: shops.all };
+    if (s.type === 'station') return { label: `${MODES[s.station.mode].icon} ${s.station.name}: choose a destination`, run: () => boardAt(s.station) };
+  }
+  if (zone() === 'unity') for (const [name, x, z] of [['House of Assembly', -45, 579], ['High Court', 45, 579], ['Police Headquarters', -45, 634], ['Transport Ministry', 45, 634], ['State Secretariat', -26, 532], ['Military Base', -66, 675], ['Maintenance Depot', 45, 670]])
+    if (at(x, z, 4)) return { label: `Work at the ${name}`, run: () => careersBoard(name) };
+  if (zone() === 'unity' && at(0, 547, 5)) return { label: 'Visit Government House', run: () => modal('Government House', [
+    { text: 'The Governor leads Central Moon State', sub: 'Lawmakers make the rules, judges settle disagreements, police keep people safe.' }, { text: 'Public service jobs', label: 'Open', run: () => careersBoard() }]) };
+  if (zone() === 'tranq' && at(-24, -733, 4)) return { label: 'Look through the big telescope', run: () => toast('🔭 You can see Earth: home to about 8 billion people.') };
+  if (zone() === 'tranq' && at(0, -739, 4)) return { label: 'Read the town notice board', run: () => modal('Tranquility Town', [{ text: 'Crater Coast LGA, Tranquility State', sub: 'Reach us by train, helicopter, jet or space ship.' }]) };
   for (const p of parked) if (at(p.x, p.z, 3.6)) {
     const own = state.owned.includes(p.v.id);
     return { label: own ? `Ride ${p.v.name}` : `Buy ${p.v.name} (${fmt(p.v.price)})`,
@@ -494,7 +623,7 @@ function nearest() {
 }
 const interact = () => { if (playing && $('modal').hidden) { if (!player.riding) gesture('Interact'); nearest()?.run(); } hud(); };
 const wave = () => { if (playing && !player.riding && $('modal').hidden) gesture('Wave'); };
-const jump = () => { if (player.y === 0 && !player.riding && !sitting && !sleeping) player.vy = act.jumpSpeed; };
+const jump = () => { if (player.y === 0 && !trip && !player.riding && !sitting && !sleeping) player.vy = act.jumpSpeed; };
 
 // ---------- Input ----------
 function stopInput() { for (const k in keys) keys[k] = false; stick.x = stick.y = 0; stick.id = null; $('stick').firstElementChild.style.transform = ''; }
@@ -556,7 +685,7 @@ if (state) { $('nick').value = state.name; $('nick').disabled = true;
 
 // ---------- Simulation ----------
 const collide = (o, rad, height = 0) => {
-  for (const list of [solids, homeWalls]) for (const b of list) {
+  for (const list of [solids, townSolids, homeWalls]) for (const b of list) {
     if (height > b.h) continue;
     const cx = Math.max(b.x0, Math.min(o.x, b.x1)), cz = Math.max(b.z0, Math.min(o.z, b.z1));
     const dx = o.x - cx, dz = o.z - cz, d = Math.hypot(dx, dz);
@@ -572,6 +701,7 @@ const collide = (o, rad, height = 0) => {
 const turn = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from))*k;
 
 function update(dt) {
+  if (trip) { moveTrip(dt); dayTime += dt; return hud(); }
   let ix = stick.x + (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   let iy = stick.y + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
   let mag = Math.min(1, Math.hypot(ix, iy));
@@ -613,7 +743,7 @@ function update(dt) {
   const R = rooms[roomAt(player.x)];
   if (R) {
     player.x = limit(player.x, R.x - R.hw + 0.5, R.x + R.hw - 0.5); player.z = limit(player.z, R.z - R.hd + 0.5, R.z + R.hd - 0.5);
-  } else { player.x = limit(player.x, -96, 96); player.z = limit(player.z, -159, 84); }
+  } else { const B = ZONES[zone()].bounds; player.x = limit(player.x, B.x0, B.x1); player.z = limit(player.z, B.z0, B.z1); }
   // vehicles wait outside holy places
   if (player.riding && spots.some(s => (s.type === 'worship' && Math.hypot(player.x - s.x, player.z - s.z) < 9) || (s.type === 'pilgrimage' && Math.hypot(player.x, player.z - 72) < 11))) {
     player.riding = null; toast('Please walk here. Your ride is safe.');
@@ -624,7 +754,7 @@ function update(dt) {
   if (!fading && !sitting && !sleeping) {
     if (R) {
       if (roomAt(player.x) !== 'cave' && player.z > R.z + R.hd - 1.5 && Math.abs(player.x - R.x) < 1.2) fade(leave);
-    } else for (const p of portals()) {
+    } else if (zone() === 'at6') for (const p of portals()) {
       if (Math.hypot(player.x - p.x, player.z - p.z) > 1.2 || (guide?.auto && Math.hypot(guide.dest.x - p.x, guide.dest.z - p.z) > 1)) continue;
       guide = null; fade(() => enter(p.key));
     }
@@ -636,7 +766,7 @@ function update(dt) {
   }
   if (isNight() && !nightTold && !roomAt(player.x)) { nightTold = true; toast('🌙 It is night. Go home to sleep.'); }
 
-  if (!state.mallVisited && player.z < -31 && Math.abs(player.x) < 70) {
+  if (!state.mallVisited && zone() === 'at6' && player.z < -31 && Math.abs(player.x) < 70) {
     state.mallVisited = true; state.gold += REWARDS.mallQuest; hud(); save(); toast(`Quest complete! +${fmt(REWARDS.mallQuest)} Gold`);
   }
   // walking up to a food counter opens the order screen once
@@ -682,6 +812,30 @@ function update(dt) {
 }
 
 // ---------- Drawing ----------
+const officers = [[-45, 637, 0], [-3, 550, 0], [41, 581, -0.4], [-62, 672, 0], [-40, 670, 2.5], [-56, 670, -2.5], [30, 603, Math.PI/2]]
+  .map(([x, z, ry], i) => ({ x, z, ry, actor: new Actor(i % 2 ? 'girl' : 'boy', people[i % 2 ? 'girl' : 'boy'], x < -36 && z > 650 ? [0.32, 0.45, 0.22] : [0.14, 0.2, 0.55]) }));
+const citizens = Array.from({ length: low ? 5 : 10 }, (_, i) => ({ z: i % 2 ? 600 : 650, x: -70 + (i*29) % 140, dir: i % 3 ? 1 : -1,
+  actor: new Actor(i % 2 ? 'girl' : 'boy', people[i % 2 ? 'girl' : 'boy'], [[0.9,0.5,0.2],[0.2,0.6,0.65],[0.75,0.2,0.5]][i % 3]) }));
+// police cars drive their rounds; officers, soldiers and townspeople go about their day
+function drawTowns(t, dt, show) {
+  const key = roomAt(player.x) ? null : zone();
+  if (key !== 'unity') return;
+  const near = (x, z) => Math.hypot(x - player.x, z - player.z) < 80;
+  for (const o of officers) if (near(o.x, o.z)) { o.actor.animate('Idle', dt); show(o.actor, o.x, 0, o.z, o.ry); }
+  for (const c of citizens) {
+    c.x += c.dir*dt*1.3; if (Math.abs(c.x) > 72) c.dir = -Math.sign(c.x);
+    const z = c.z + (c.z === 600 ? 7.5 : 6);
+    if (near(c.x, z)) { c.actor.animate('Walk', dt, 0.9); show(c.actor, c.x, 0, z, c.dir*Math.PI/2); }
+  }
+  for (const p of PATROLS) {
+    const legs = p.path.map((a, i) => { const b = p.path[(i + 1) % p.path.length]; return { a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) }; });
+    let d = (t*p.speed) % legs.reduce((n, l) => n + l.len, 0);
+    const leg = legs.find(l => d < l.len || (d -= l.len, false)) ?? legs[0], k = d/leg.len;
+    vehicle(r, 'moving', leg.a[0] + (leg.b[0] - leg.a[0])*k, 0.1, leg.a[1] + (leg.b[1] - leg.a[1])*k, Math.atan2(leg.b[0] - leg.a[0], leg.b[1] - leg.a[1]), { type: 'police', color: [0.1,0.16,0.45] }, t*6);
+  }
+  if (shift) { const s = shift.steps[shift.step]; placer(r, 'moving', s.x, 0, s.z, 0)('cyl', 0, 30, 0, 0.6, 60, 0.6, [0.1,0.95,0.5], MAT.glow); }
+}
+
 const labels = [];
 function label(i, text, x, y, z) {
   const el = labels[i] ??= $('labels').appendChild(document.createElement('span'));
@@ -693,7 +847,9 @@ function draw(t, dt) {
   const self = myActor();
   r.actors.length = 0;
   const show = (actor, x, y, z, ry) => r.actors.push({ actor, matrix: M.trs(x, y, z, 1, 1, 1, ry) });
-  if (player.riding) {
+  if (trip) {
+    vehicle(r, 'moving', player.x, player.y, player.z, player.ry, rides[trip.mode], t*6);
+  } else if (player.riding) {
     const v = player.riding;
     vehicle(r, 'moving', player.x, 0, player.z, player.ry, v, player.phase);
     if (v.type === 'bike' || v.type === 'horse') {
@@ -736,6 +892,7 @@ function draw(t, dt) {
       'sphere', 0, 0, 0, 0.6, 0.6, 0.6, [0.9,0.35,0.05], MAT.plain, 0.4);
   }
   act.draw(dt, show);
+  drawTowns(t, dt, show);
   // the friend you are visiting stands up to greet you
   if (visiting) {
     const s = roomSpots.find(s => s.type === 'sofa');
@@ -752,7 +909,7 @@ function draw(t, dt) {
   for (const p of portals()) ring(p.x, p.z, p.color);
   for (const s of roomSpots) if (s.type === 'leave') ring(s.x, s.z + 0.5, [1,0.7,0.2]);
   // guide arrows on the ground, and one over the player's head
-  if (guide && !roomAt(player.x)) {
+  if (guide && !trip && !roomAt(player.x)) {
     const chevron = (x, y, z, a, s) => { const P = placer(r, 'moving', x, y, z, a);
       for (const side of [-1, 1]) P('box', side*0.3*s, 0, 0, 0.9*s, 0.08, 0.26*s, [0.2,1,0.55], MAT.glow, 0.2, 0, 0, side*0.7); };
     let from = [player.x, player.z], carry = 2 - (t*3 % 2), count = 0;
@@ -769,8 +926,8 @@ function draw(t, dt) {
   r.day = inCave() ? 1 : sunUp; r.indoor = inCave() ? 1 : 0;
   r.upload('moving');
 
-  const target = [player.x, 1.7 + player.y*0.5, player.z];
-  let dist = cam.dist + (player.riding ? 3 : 0);
+  const target = [player.x, 1.7 + player.y*(trip ? 1 : 0.5), player.z];
+  let dist = cam.dist + (player.riding ? 3 : 0) + (trip ? 9 : 0);
   if (!playing) { cam.yaw = Math.sin(t*0.1)*0.35; dist = 17; }
   const pitch = inCave() ? Math.min(cam.pitch, 0.6) : cam.pitch;
   const dir = [Math.sin(cam.yaw)*Math.cos(pitch), Math.sin(pitch), Math.cos(cam.yaw)*Math.cos(pitch)];
@@ -786,7 +943,7 @@ function draw(t, dt) {
   // Pull the camera in front of walls
   search: for (let s = 1; s <= dist; s += 0.4) {
     const x = target[0] + dir[0]*s, y = target[1] + dir[1]*s, z = target[2] + dir[2]*s;
-    for (const list of [solids, homeWalls]) for (const b of list)
+    for (const list of [solids, townSolids, homeWalls]) for (const b of list)
       if (b.h > 2 && y < b.h && x > b.x0 - 0.3 && x < b.x1 + 0.3 && z > b.z0 - 0.3 && z < b.z1 + 0.3) { dist = Math.max(2, s - 0.5); break search; }
   }
   r.render(target.map((v, i) => v + dir[i]*dist), target, [player.x, 0, player.z]);
@@ -799,6 +956,7 @@ function draw(t, dt) {
   label(i++, state ? `👑 ${state.name}` : '', player.x, player.y + 2.15, player.z);
   label(i++, hasPet ? '🐾 Bella' : '🐾 Bella (Pet Paradise)', hasPet ? pet.x : 4, 1.3, hasPet ? pet.z : 27);
   for (const p of parked) label(i++, p.v.name, p.x, 2.7, p.z);
+  for (const st of STATIONS) label(i++, `${MODES[st.mode].icon} ${st.name}`, st.x, 3.2, st.z);
   for (const h of HOUSES) label(i++, state && estate.usable(state, h.id) ? (state.home === h.id ? '🏠 My Home' : `🏡 ${h.name}`) : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
   for (const p of portals().slice(0, 2)) label(i++, `🌀 ${p.name}`, p.x, 3.4, p.z);
   if (visiting) { const s = roomSpots.find(s => s.type === 'sofa'); label(i++, visiting.name, s.host.x, 2, s.host.z); }
@@ -811,7 +969,7 @@ function minimap() {
   const k = 0.9, pt = (x, z) => [80 + (x - player.x)*k, 80 + (z - player.z)*k];
   mg.clearRect(0, 0, 160, 160);
   mg.fillStyle = '#6c7cc0';
-  for (const list of [solids, homeWalls]) for (const b of list) mg.fillRect(...pt(b.x0, b.z0), Math.max(1, (b.x1-b.x0)*k), Math.max(1, (b.z1-b.z0)*k));
+  for (const list of [solids, townSolids, homeWalls]) for (const b of list) mg.fillRect(...pt(b.x0, b.z0), Math.max(1, (b.x1-b.x0)*k), Math.max(1, (b.z1-b.z0)*k));
   if (act.job) {                       // dot when near, arrow on the rim when far
     const [x, y] = pt(act.job.x, act.job.z), dx = x - 80, dy = y - 80, d = Math.hypot(dx, dy);
     mg.fillStyle = '#35ff9a'; mg.beginPath();
@@ -843,4 +1001,4 @@ addEventListener('visibilitychange', () => {
   if (document.hidden) save(true); else net.pull().then(() => { welcome(); rebuildStatic(); }).catch(() => {});
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.demoon = { player, cam, act, get guide() { return guide; }, get time() { return dayTime; }, get state() { return state; }, hud, rebuildStatic, setTime: t => { dayTime = t; } };   // for testing
+window.demoon = { player, cam, act, get trip() { return trip; }, get shift() { return shift; }, get guide() { return guide; }, get time() { return dayTime; }, get state() { return state; }, hud, rebuildStatic, setTime: t => { dayTime = t; } };   // for testing

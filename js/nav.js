@@ -1,10 +1,11 @@
 // Finds walking routes around the city (A* on a grid).
-const X0 = -96, Z0 = -159, CELL = 1.5, W = 129, H = 163;
+const CELL = 1.5;
 
-export function makeNav(boxes, margin = 0.7) {
+export function makeNav(boxes, bounds = { x0: -96, x1: 96, z0: -159, z1: 84 }, margin = 0.7) {
+  const X0 = bounds.x0, Z0 = bounds.z0, W = Math.floor((bounds.x1 - X0)/CELL) + 1, H = Math.floor((bounds.z1 - Z0)/CELL) + 1;
   const blocked = new Uint8Array(W*H);
   for (const b of boxes) {
-    if (b.x0 > 100 || (b.h ?? 5) < 0.5) continue;
+    if ((b.h ?? 5) < 0.5) continue;
     for (let j = Math.max(0, Math.ceil((b.z0 - margin - Z0)/CELL)); j <= Math.min(H-1, Math.floor((b.z1 + margin - Z0)/CELL)); j++)
       for (let i = Math.max(0, Math.ceil((b.x0 - margin - X0)/CELL)); i <= Math.min(W-1, Math.floor((b.x1 + margin - X0)/CELL)); i++) blocked[j*W+i] = 1;
   }

@@ -43,6 +43,14 @@ user could cheat their own save. Friends do not see each other walking around ye
 
 Friends do not yet walk around together live: a visit shows the friend's home and character.
 
+## Added in version 0.5
+- Marketplaces with drawn pictures for every item.
+- Two states and three towns, with streets, government buildings, police patrols and a military base.
+- Eight public-service careers with ranks.
+- Bus, taxi, train, helicopter, jet and space ship, with a Transport Ministry and maintenance work.
+
+Ideas for later: school and teacher, hospital and doctor, fire service, farmer, shopkeeper, elections for Governor.
+
 ## Changes made to the original ideas
 | Idea | Change | Why |
 |---|---|---|

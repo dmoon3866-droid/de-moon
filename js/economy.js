@@ -44,7 +44,7 @@ export function spin(state, random = Math.random) {
 // Adds anything newer versions need to an older save
 export function upgrade(s) {
   s.stats = { jobs: 0, perfect: 0, dribble: 0, crystals: 0, days: 0, ...s.stats };
-  s.badges ??= [];
+  s.badges ??= []; s.career ??= {};
   s.outfit ??= 'fit_silver';
   s.home ??= 'starter'; s.paid ??= {}; s.tenancy ??= {}; s.building ??= null;
   if (!s.owned.includes('fit_silver')) s.owned.push('fit_silver');
