@@ -1,5 +1,5 @@
 // Offline support: try the network first so updates arrive, fall back to the cache.
-const CACHE = 'demoon-v6';
+const CACHE = 'demoon-v7';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'favicon.ico', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/logo.webp', 'icons/splash.webp',
   'assets/demoon_male.glb', 'assets/demoon_female.glb', 'assets/de_moon_plaza_scene.glb',
   ...['property', 'rooms', 'nav', 'gltf', 'online', 'activities', 'game', 'engine', 'world', 'models', 'economy', 'data'].map(n => `js/${n}.js`)];

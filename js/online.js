@@ -88,11 +88,31 @@ async function push() {
 }
 export const sync = () => queue(push);
 
+// Compare JSON objects independently of the key order returned by PostgreSQL.
+const canonical = value => Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
+const withoutGold = state => { const { gold, ...rest } = state; return JSON.stringify(canonical(rest)); };
+
 // On start: pick up progress made on another device
 export const pull = () => queue(async () => {
   if (!account) return;
   const res = await rpc('dm_load', { p_secret: account.secret });
-  if (res.revision !== account.revision) take(res); else await push();
+  if (res.revision === account.revision) { await push(); return; }
+  const local = current();
+  let base;
+  try { base = JSON.parse(account.synced); } catch { /* no previous snapshot */ }
+  // Preserve local progress when the only remote change is a Gold adjustment.
+  if (base && local && res.state && Number.isSafeInteger(base.gold) && Number.isSafeInteger(local.gold)
+      && Number.isSafeInteger(res.state.gold) && withoutGold(base) === withoutGold(res.state)) {
+    const gold = res.state.gold + (local.gold - base.gold);
+    if (Number.isSafeInteger(gold) && gold >= 0 && gold <= 9_000_000_000_000_000) {
+      account.revision = res.revision; account.synced = JSON.stringify(res.state); remember();
+      adopt({ ...local, gold });
+      await push();
+      return;
+    }
+  }
+  take(res);
 });
 
 export const register = (name, pin) => queue(async () => {

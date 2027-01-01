@@ -33,7 +33,7 @@ Friends button → choose a simple passcode → Create online account. Then:
 - visit a friend's home, send Gold gifts (up to 50,000 a day) and preset messages
 - use your friend code and passcode to restore on another device. Older account keys still work. Keep account credentials private.
 
-The database is in `supabase/migrations/`. Only the publishable key is in the code. Enable Anonymous Sign-Ins in Supabase Auth. For a new project, run `demoon_online_v1.sql`, `demoon_visit_home.sql`, `demoon_gold_and_market.sql`, then `demoon_anonymous_accounts.sql` in the SQL Editor. For an existing project, run only migrations not already applied. Deploy the game after the migration.
+The database is in `supabase/migrations/`. Only the publishable key is in the code. Enable Anonymous Sign-Ins in Supabase Auth. For a new project, run `demoon_online_v1.sql`, `demoon_visit_home.sql`, `demoon_gold_and_market.sql`, `demoon_anonymous_accounts.sql`, then `demoon_player_gold_column.sql` in the SQL Editor. For an existing project, run only migrations not already applied. Deploy the game after the migrations.
 
 ### Admin tools
 
@@ -42,6 +42,16 @@ Use the Supabase SQL Editor as the project owner. Players cannot call the admin 
 ```sql
 select friend_code, name, state->>'gold' as gold, updated_at from demoon.players order by updated_at desc;
 ```
+
+After installing `demoon_player_gold_column.sql`, edit the `gold` column directly in the Table Editor or use SQL.
+
+```sql
+select friend_code, name, gold from demoon.players order by updated_at desc;
+update demoon.players set gold = 50000 where friend_code = 'ABC12345' returning friend_code, gold, revision;
+update demoon.players set gold = gold + 1000 where friend_code = 'ABC12345' returning gold;
+```
+
+The database synchronizes `gold` with `state.gold` and increments the revision automatically. The updated game checks for changes every 30 seconds during active play and on resume.
 
 Set a balance or change a name using the friend code. Omit fields with named arguments when appropriate.
 

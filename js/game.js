@@ -834,6 +834,10 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+// Pick up admin balance changes during play, as well as when the game resumes.
+setInterval(() => {
+  if (playing && state && net.online() && !document.hidden) net.pull().catch(() => {});
+}, 30000);
 addEventListener('visibilitychange', () => {
   if (!playing || !state) return;
   if (document.hidden) save(true); else net.pull().then(() => { welcome(); rebuildStatic(); }).catch(() => {});
