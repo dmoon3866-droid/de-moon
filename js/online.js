@@ -3,7 +3,7 @@ const URL_ = 'https://zlgwommdhodndwrbkxyt.supabase.co';
 const KEY = 'sb_publishable_AL2ykDeuwcd_uT4jh4--Qw_jjrzhVRn';
 const STORE = 'demoon-account-v1';
 
-export const PHRASES = ['Hello!', 'Come and see my home', 'Thank you!', 'Great game!', "Let's play football", 'Nice house!', 'See you later', 'Happy New Year!'];
+export const PHRASES = ['Hello!', 'Come and chill at my home', 'Thank you!', 'Great game!', "Let's play football", 'Nice house!', 'See you later', 'Happy New Year!'];
 export const GIFT_SIZES = [1_000, 5_000, 10_000, 25_000];
 
 let account = null;

@@ -7,29 +7,32 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>DE-MOON</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="splash"><i style="background-image:url(icons/splash.webp)"></i><img src="icons/splash.webp" alt="DE-MOON: Live, Trade, Dream"><div><b id="loadbar"></b></div></div>
 <canvas id="gl"></canvas>
+<div id="fade"></div>
 <div id="labels"></div>
 <div id="hud" hidden>
   <div id="profile" class="panel"><b id="pname"></b><span class="gold">● <span id="gold"></span></span>
     <span class="bar"><i id="energy"></i><em id="energytext"></em></span></div>
   <div id="quest" class="panel"></div>
   <div id="clock" class="panel"></div>
-  <div id="title">DE-MOON<small>Live • Trade • Dream</small></div>
-  <div id="top"><button data-open="shop">🛒<small>Shop</small></button><button data-open="bag">🎒<small>Inventory</small></button><button data-open="friends">👥<small>Friends</small></button><button data-open="menu">⚙️<small>Settings</small></button></div>
+  <img id="title" src="icons/logo.webp" alt="DE-MOON">
+  <div id="top"><button data-open="shop">🛒<small>Shop</small></button><button data-open="bag">🎒<small>Inventory</small></button><button data-open="map">🗺️<small>Map</small></button><button data-open="friends">👥<small>Friends</small></button><button data-open="menu">⚙️<small>Settings</small></button></div>
   <canvas id="map" width="160" height="160"></canvas>
   <div id="stick"><i></i></div>
+  <div id="quick"><button id="gohome">🏠 Go home</button><button id="view">👁️ Face</button></div>
   <div id="actions"><button id="wave">👋<small>Wave</small></button><button id="run">🏃<small>Run</small></button><button id="jump">🤸<small>Jump</small></button><button id="act">✋<small>Interact</small></button></div>
   <div id="prompt" hidden></div>
   <div id="toast" hidden></div>
 </div>
 <div id="modal" hidden><div class="panel"><button id="close" aria-label="Close">✕</button><h2 id="mtitle"></h2><div id="mbody"></div></div></div>
 <div id="start"><div class="panel">
-  <h1>DE-MOON</h1><p>Live • Trade • Dream</p>
+  <img class="logo" src="icons/logo.webp" alt="DE-MOON: Live, Trade, Dream">
   <input id="nick" maxlength="14" placeholder="Game nickname" autocomplete="off">
   <label><input type="radio" name="look" value="boy" checked> Boy explorer</label>
   <label><input type="radio" name="look" value="girl"> Girl explorer</label>

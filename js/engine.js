@@ -98,7 +98,7 @@ void main(){
 const SCENE_FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 wp, wn, c, ex; in vec2 mt, uv; in vec4 lp;
-uniform vec3 eye, sun; uniform sampler2DShadow sm; uniform sampler2D albedo; uniform float day;
+uniform vec3 eye, sun; uniform sampler2DShadow sm; uniform sampler2D albedo; uniform float day, indoor;
 out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -129,8 +129,10 @@ void main(){
     for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) sh += texture(sm, vec3(q.xy+vec2(x,y)*t, q.z-.0015));
     sh /= 9.;
   }
+  if(indoor>.5) sh = 1.;
   vec3 amb = mix(vec3(.13,.13,.18), vec3(.32,.4,.62), N.y*.5+.5);
   vec3 lit = base*(amb*mix(.5,1.,day) + mix(vec3(.18,.24,.42), vec3(1.15,1.08,.98), day)*ndl*sh);
+  if(indoor>.5) lit = base*(mix(vec3(.5,.48,.55), vec3(.72,.72,.8), N.y*.5+.5) + ndl*.3);
   vec3 H = normalize(sun+V);
   lit += vec3(1.,.96,.9)*pow(max(dot(N,H),0.), mix(8.,120.,gloss))*gloss*sh;
   float fr = pow(1.-max(dot(N,V),0.),4.);
@@ -233,7 +235,7 @@ export class Renderer {
       this.meshes[name] = { vbo, count: data.length / 6, fixed: this.instanceSet(vbo), moving: this.instanceSet(vbo) };
     }
     this.empty = gl.createVertexArray();
-    this.signs = []; this.day = 1;
+    this.signs = []; this.day = 1; this.indoor = 0;
     this.skins = {}; this.actors = [];
     this.albedo = this.texture(new ImageData(new Uint8ClampedArray([128,128,128,255]), 1, 1));
     this.smSize = lowQuality ? 1024 : 2048;
@@ -395,12 +397,12 @@ export class Renderer {
     gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.useProgram(this.scene.p);
-    gl.uniform1f(this.scene.u.day, this.day); gl.uniform3fv(this.scene.u.eye, eye); gl.uniform3fv(this.scene.u.sun, sun); gl.uniform1i(this.scene.u.sm, 0);
+    gl.uniform1f(this.scene.u.day, this.day); gl.uniform1f(this.scene.u.indoor, this.indoor); gl.uniform3fv(this.scene.u.eye, eye); gl.uniform3fv(this.scene.u.sun, sun); gl.uniform1i(this.scene.u.sm, 0);
     gl.uniform1i(this.scene.u.albedo, 2);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.albedo); gl.activeTexture(gl.TEXTURE0);
     this.drawMeshes(this.scene, vp, lvp);
     gl.useProgram(this.skin.p);
-    gl.uniform1f(this.skin.u.day, this.day); gl.uniform3fv(this.skin.u.eye, eye); gl.uniform3fv(this.skin.u.sun, sun);
+    gl.uniform1f(this.skin.u.day, this.day); gl.uniform1f(this.skin.u.indoor, this.indoor); gl.uniform3fv(this.skin.u.eye, eye); gl.uniform3fv(this.skin.u.sun, sun);
     gl.uniform1i(this.skin.u.sm, 0); gl.uniform1i(this.skin.u.albedo, 2);
     this.drawActors(this.skin, vp, lvp);
     gl.bindVertexArray(this.empty);

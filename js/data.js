@@ -82,3 +82,10 @@ export const BADGES = [
   { id: 'bella', icon: '🐾', name: "Bella's Friend", bonus: 100_000, done: s => s.owned.includes('bella') },
   { id: 'homes', icon: '🏰', name: 'Owner of Every Home', bonus: 1_000_000, done: s => HOUSES.every(h => s.owned.includes(h.id)) },
 ];
+
+export const TECH = [
+  { id: 'tv', name: 'Holo TV', price: 150_000 },
+  { id: 'console', name: 'Game Console', price: 300_000 },
+  { id: 'telescope', name: 'Moon Telescope', price: 750_000 },
+  { id: 'robot', name: 'Helper Robot', price: 2_000_000 },
+];

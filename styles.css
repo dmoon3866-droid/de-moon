@@ -12,8 +12,7 @@ button:disabled{opacity:.45}
 .bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#1b7bff,#43d6ff)}
 .bar em{position:relative;display:block;text-align:center;font-style:normal;font-size:11px;line-height:16px}
 #quest{position:fixed;left:max(10px,env(safe-area-inset-left));top:100px;padding:8px 12px;max-width:215px;line-height:1.45;font-size:12px}
-#title{position:fixed;left:50%;top:8px;transform:translateX(-50%);text-align:center;font:800 32px system-ui;letter-spacing:2px;text-shadow:0 0 16px #5f8bff;pointer-events:none}
-#title small{display:block;font:400 12px system-ui;letter-spacing:1px}
+#title{position:fixed;left:50%;top:4px;transform:translateX(-50%);width:92px;height:92px;pointer-events:none;filter:drop-shadow(0 2px 8px #0009);border-radius:20px}
 #top{position:fixed;right:max(10px,env(safe-area-inset-right));top:10px;display:flex;gap:6px}
 #top button{font-size:20px;width:66px;padding:6px 0}
 #map{position:fixed;right:max(10px,env(safe-area-inset-right));top:80px;width:130px;height:130px;border-radius:50%;border:2px solid #7ea2ff;background:#101a3c}
@@ -35,7 +34,7 @@ h2{margin:0 40px 12px 0;font-size:20px}
 .row small{display:block;color:#aebcef}
 #start{background:radial-gradient(#10205899,#03051599)}
 #start .panel{padding:24px;text-align:center;display:grid;gap:10px;width:min(360px,100%)}
-#start h1{font-size:40px;letter-spacing:3px;text-shadow:0 0 18px #5f8bff}
+#start .logo{width:min(210px,38vh);justify-self:center;border-radius:28px}
 #start input#nick{padding:10px;border-radius:10px;border:1px solid #6f93ff;background:#060b22;color:#fff;font:inherit;text-align:center;-webkit-user-select:text;user-select:text}
 #play{font-size:20px;background:linear-gradient(#3b7bff,#1c46c9)}
 #clock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);padding:4px 12px;font-size:12px;white-space:nowrap;pointer-events:none}
@@ -48,3 +47,31 @@ h2{margin:0 40px 12px 0;font-size:20px}
   #stick{width:112px;height:112px}#stick i{left:30px;top:30px}#actions{gap:6px}#actions button{width:54px;height:54px}#actions #act{width:72px;height:72px}}
 @media (max-width:760px){#actions #wave{display:none}}
 @media (max-width:480px){#actions{flex-direction:column;align-items:flex-end}#prompt{bottom:170px}#top{flex-direction:column}#map{top:auto;bottom:auto;right:70px;top:10px;width:84px;height:84px}}
+
+#start .panel{max-height:100%;overflow:auto;touch-action:pan-y}
+#splash{position:fixed;inset:0;z-index:10;display:grid;place-items:center;overflow:hidden;background:#05081a;transition:opacity .6s}
+#splash.gone{opacity:0;pointer-events:none}
+#splash i{position:absolute;inset:-30px;background:center/cover;filter:blur(18px) brightness(.5)}
+#splash img{position:relative;width:min(100%,180vh);height:auto}
+#splash div{position:absolute;left:20%;right:20%;bottom:24px;height:8px;border-radius:4px;background:#fff3}
+#splash b{display:block;height:100%;width:6%;border-radius:4px;background:linear-gradient(90deg,#ffc640,#43d6ff);transition:width .4s}
+#fade{position:fixed;inset:0;background:#02030c;opacity:0;pointer-events:none;transition:opacity .3s;z-index:4}
+#fade.on{opacity:1}
+#quick{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap}
+#quick button{border-radius:20px;padding:8px 14px;font-weight:700}
+#quick button.on{background:#2f6bff}
+#map{cursor:pointer}
+.row .buttons{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:62%}
+.row .buttons button{padding:6px 10px}
+#bigmap{display:block;max-width:100%;max-height:calc(100dvh - 210px);margin:0 auto;border-radius:12px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-content:start}
+@media (orientation:landscape){
+  #modal.map .panel{width:min(760px,100%)}
+  #modal.map #mbody{display:flex;gap:12px;align-items:flex-start}
+  #modal.map #bigmap{max-height:calc(100dvh - 110px);max-width:60%;margin:0}
+  #modal.map .chips{flex:1;margin-top:0}
+}
+.chips button{padding:6px 10px;font-size:13px}
+@media (max-width:900px),(max-height:500px){#title{display:none}}
+@media (max-width:760px){#top{gap:3px}#top button{width:40px}#quick button{padding:6px 9px;font-size:12px}#quick{bottom:28px}}
+@media (max-width:620px){#quick{left:auto;transform:none;right:16px;bottom:100px;flex-direction:column}}

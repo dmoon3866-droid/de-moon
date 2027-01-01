@@ -131,5 +131,7 @@ export function house(r, set, x, z, id, color) {
     P('dome', s*(w/2 - 1.5), h + 0.2, -d/2 + 1.5, 3, 3.4, 3, [0.25,0.45,0.9], MAT.metal, 0.9);
   }
   for (const s of [-1, 1]) P('sphere', s*1.9, 2.6, d/2 + 0.3, 0.3, 0.3, 0.3, [1,0.8,0.45], MAT.glow);
+  walls.push({ x0: x-1.5, x1: x+1.5, z0: z+d/2-0.2, z1: z+d/2+0.2, h });   // the portal is the way in
+  P('box', 0, 1.6, d/2 - 0.1, 3, 3.2, 0.1, [0.08,0.1,0.2], MAT.plain, 0.6);
   return { walls, w, d, h };
 }

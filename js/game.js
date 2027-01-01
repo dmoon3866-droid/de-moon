@@ -1,12 +1,15 @@
 import { Renderer, MAT } from './engine.js';
-import { buildWorld, buildHome, loadPlaza, HOME_PLOTS, HATCH, CAVE, PILGRIMAGE } from './world.js';
+import { buildWorld, buildHome, loadPlaza, doorOf, HOME_PLOTS, HATCH, CAVE, PILGRIMAGE } from './world.js';
+import { buildRooms, rooms, roomAt, FOOD_PORTAL, ARENA_PORTAL } from './rooms.js';
+import { makeNav } from './nav.js';
+import * as estate from './property.js';
 import * as net from './online.js';
 import { createActivities } from './activities.js';
 import { loadGLB, Character, Actor } from './gltf.js';
 import { M } from './engine.js';
 import { cat, vehicle, placer } from './models.js';
 import { newState, buy, eat, spin, upgrade, daily, regen, newBadges, CATALOG } from './economy.js';
-import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS, OUTFITS, BADGES, DAILY_REWARD } from './data.js';
+import { VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, REWARDS, OUTFITS, BADGES, DAILY_REWARD, TECH } from './data.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('en');
@@ -26,32 +29,32 @@ catch (e) { $('start').innerHTML = `<div class="panel"><p>Sorry, the 3D engine c
 $('play').disabled = true; const playLabel = $('play').textContent; $('play').textContent = 'Loading…';
 let plazaGLB, maleGLB, femaleGLB;
 try {
-  [plazaGLB, maleGLB, femaleGLB] = await Promise.all(['de_moon_plaza_scene', 'demoon_male', 'demoon_female'].map(n => loadGLB(`assets/${n}.glb`)));
-} catch (e) { $('play').textContent = 'Could not load. Check the connection and reopen.'; throw e; }
+  let loaded = 0;
+  [plazaGLB, maleGLB, femaleGLB] = await Promise.all(['de_moon_plaza_scene', 'demoon_male', 'demoon_female'].map(async n => {
+    const glb = await loadGLB(`assets/${n}.glb`); $('loadbar').style.width = `${++loaded*30}%`; return glb; }));
+} catch (e) { $('play').textContent = 'Could not load. Check the connection and reopen.'; $('splash').remove(); throw e; }
 loadPlaza(r, plazaGLB);
 const people = { boy: new Character(maleGLB), girl: new Character(femaleGLB) };
 for (const [name, c] of Object.entries(people)) r.addSkin(name, c.data);
 $('play').disabled = false; $('play').textContent = playLabel;
+$('loadbar').style.width = '100%';
+setTimeout(() => { $('splash').classList.add('gone'); setTimeout(() => $('splash').remove(), 700); }, Math.max(300, 1800 - performance.now()));
 
 const { solids, spots } = buildWorld(r);
-let homeWalls = [];
-function rebuildStatic() {                      // homes appear when owned
+let homeWalls = [], roomSpots = [], route = null;
+const homeNow = () => visiting
+  ? { id: visiting.home ?? 'starter', owned: visiting.owned ?? [], badges: [] }
+  : { id: state?.home ?? 'starter', owned: state?.owned ?? [], badges: state?.badges ?? [] };
+const usableHomes = () => HOUSES.filter(h => state ? estate.usable(state, h.id) : h.id === 'starter');
+let signsMade = false;
+function rebuildStatic() {                      // homes appear when owned or rented
   Object.values(r.meshes).forEach(m => m.fixed.data.length = 0);
   buildWorld(r, false);                         // signs only need creating once
   homeWalls = [];
-  const owned = visiting?.owned ?? state?.owned ?? [];
-  for (const h of HOUSES) if (owned.includes(h.id) || h.id === 'starter') {
-    const built = buildHome(r, 'fixed', h.id);
-    homeWalls.push(...built.walls);
-    const { x, z } = HOME_PLOTS[h.id];
-    FURNITURE.forEach((f, i) => {
-      if (!owned.includes(f.id)) return;
-      const P = placer(r, 'fixed', x - built.w/2 + 2 + i*2.2, 0, z - built.d/2 + 1.4, 0);
-      P('box', 0, 0.45, 0, 1.6, 0.6, 0.9, f.color, MAT.plain, 0.6);
-      P('box', 0, 1, -0.38, 1.6, 0.8, 0.2, f.color, MAT.plain, 0.6);
-      for (const s of [-1, 1]) P('box', s*0.85, 0.7, 0, 0.2, 0.55, 0.9, [0.8,0.82,0.9], MAT.metal, 0.8);
-    });
-  }
+  for (const h of usableHomes()) homeWalls.push(...buildHome(r, 'fixed', h.id).walls);
+  const inside = buildRooms(r, homeNow(), !signsMade);
+  signsMade = true; roomSpots = inside.spots; homeWalls.push(...inside.solids);
+  route = makeNav([...solids, ...homeWalls]);
   r.upload('fixed');
 }
 rebuildStatic();
@@ -59,10 +62,18 @@ rebuildStatic();
 const player = { x: 0, z: 34, y: 0, vy: 0, ry: Math.PI, phase: 0, move: 0, riding: null };
 const pet = { x: 2, z: 35, ry: Math.PI, phase: 0 };
 const cam = { yaw: 0, pitch: 0.24, dist: 7 };
+const steer = { yaw: null, input: 0 };          // the direction frame while a move is held
+let face = false, touched = 0;
+let guide = null;                               // { dest, auto, path, timer }
+let sitting = null, sleeping = null, fading = false, nightTold = false;
 const keys = {}, stick = { x: 0, y: 0, id: null };
 let running = false, playing = false, shot = null, cooldown = 0, dayTime = 60, shopNear = null;
 const ball = { x: 24, z: -100, y: 0.45, vx: 0, vz: 0, spin: 0 };
-const inCave = () => player.x > 300;
+const inCave = () => player.x > 300;            // any indoor place
+const HOUR = 480/24;
+const moonHour = () => (12 + dayTime/HOUR) % 24;
+const isNight = () => moonHour() >= 19 || moonHour() < 6;
+const residence = () => doorOf(state?.home ?? 'starter');
 
 // Parked vehicles at the Vehicle Centre
 const parked = VEHICLES.map((v, i) => ({ v, x: i % 2 ? -46 : -34, z: -8 + Math.floor(i/2)*8.5 }));
@@ -72,7 +83,7 @@ const walkers = Array.from({ length: low ? 8 : 18 }, (_, i) => ({
   actor: new Actor(i % 2 ? 'girl' : 'boy', people[i % 2 ? 'girl' : 'boy'],
     [[1,1,1],[0.25,0.3,0.55],[0.85,0.2,0.3],[0.2,0.6,0.65],[0.95,0.8,0.45]][i % 5]),
 }));
-let me = null, oneShot = null;                  // the player's animated model; a short gesture
+let me = null, host = null, oneShot = null;                  // the player's animated model; a short gesture
 function myActor() {
   const look = state?.look ?? document.querySelector('[name=look]:checked').value;
   if (me?.skin !== look) me = new Actor(look, people[look]);
@@ -96,7 +107,8 @@ function hud() {
   $('gold').textContent = fmt(state.gold);
   $('energy').style.width = state.energy + '%'; $('energytext').textContent = `${Math.round(state.energy)}/100 energy`;
   const status = act.status();
-  $('quest').textContent = visiting ? `🏠 Visiting ${visiting.name}. Open Friends to go home.`
+  $('quest').textContent = visiting ? `🏠 Visiting ${visiting.name}. Use the exit portal or Go Home.`
+    : guide ? `🧭 ${guide.auto ? 'Walking' : 'Follow the arrows'} to ${guide.dest.name}`
     : status || (!state.mallVisited ? `❗ Visit AT6 Mall. Reward: ${fmt(REWARDS.mallQuest)} Gold` : 'Earn Gold: jobs board, sports, underground');
 }
 function reward(gold, msg) {
@@ -106,6 +118,7 @@ function celebrate() {
   for (const b of newBadges(state)) setTimeout(() => toast(`${b.icon} Badge: ${b.name}  +${fmt(b.bonus)} Gold`), 2700);
 }
 function modal(title, rows) {
+  $('modal').classList.remove('map');
   $('mtitle').textContent = title; $('mbody').replaceChildren();
   for (const row of rows) {
     const div = document.createElement('div'); div.className = 'row';
@@ -114,9 +127,11 @@ function modal(title, rows) {
     div.append(text);
     if (row.input) { const i = document.createElement('input'); i.id = row.input; i.placeholder = row.hint ?? ''; i.maxLength = 40;
       i.autocomplete = 'off'; if (row.secret) { i.type = 'password'; i.inputMode = 'numeric'; } div.append(i); }
-    if (row.label) {
-      const b = document.createElement('button'); b.textContent = row.label; b.disabled = !!row.off;
-      b.onclick = row.run; div.append(b);
+    const buttons = row.buttons ?? (row.label ? [row] : []);
+    if (buttons.length) {
+      const wrap = document.createElement('span'); wrap.className = 'buttons';
+      for (const x of buttons) { const b = document.createElement('button'); b.textContent = x.label; b.disabled = !!x.off; b.onclick = x.run; wrap.append(b); }
+      div.append(wrap);
     }
     $('mbody').append(div);
   }
@@ -155,8 +170,8 @@ const shops = {
   food: (name = 'Food court') => cards(`${name}: what would you like?`, FOOD.map(f => ({ icon: ICONS[f.id], name: f.name,
     sub: `${f.price} Gold · +${f.energy}`, run: () => { toast(eat(state, f.id).msg); save(true); hud(); } }))),
   vehicles: () => modal('Vehicle Centre', itemRows(VEHICLES, shops.vehicles, ride)),
-  homes: () => modal('Moon Estates', itemRows(HOUSES.slice(1), shops.homes)),
-  furniture: () => modal('Furniture World', itemRows(FURNITURE, shops.furniture)),
+  homes: () => property(),
+  furniture: () => modal('Furniture and technology', itemRows([...FURNITURE, ...TECH], shops.furniture)),
   pets: () => modal('Pet Paradise', itemRows(PETS, shops.pets)),
   outfits: () => modal('Sports Outfit', itemRows(OUTFITS, shops.outfits, o => state.outfit === o.id ? null
     : { label: 'Wear', run: () => { state.outfit = o.id; save(true); shops.outfits(); } })),
@@ -164,6 +179,128 @@ const shops = {
     .map(([text, k]) => ({ text, label: 'Open', run: () => shops[k]() }))),
 };
 const shopFor = name => ({ 'Furniture World': 'furniture', 'Pet Paradise': 'pets', 'Vehicle Centre': 'vehicles', 'Moon Estates': 'homes', 'Sports Outfit': 'outfits' }[name] ?? 'food');
+
+// ---------- Property ----------
+const left = ms => ms > 86_400_000 ? `${Math.ceil(ms/86_400_000)} days` : ms > 3_600_000 ? `${Math.ceil(ms/3_600_000)} h` : `${Math.ceil(ms/60_000)} min`;
+function deal(title, res) { toast(res.msg); if (res.ok) { celebrate(); rebuildStatic(); save(true); hud(); } property(); }
+const confirm = (title, text, run) => modal(title, [{ text, label: 'Yes', run }, { text: 'No, go back', label: 'No', run: property }]);
+function property() {
+  estate.settle(state).forEach(toast);
+  const now = Date.now();
+  const rows = HOUSES.map(h => {
+    const owned = h.id === 'starter' || state.owned.includes(h.id), rentLeft = (state.tenancy[h.id] ?? 0) - now;
+    const building = state.building?.id === h.id, value = estate.saleValue(state, h.id);
+    const ask = (verb, kind, work) => ({ label: verb, off: state.gold < estate.price(h.id, kind), run: () =>
+      confirm(`${verb} ${h.name}?`, `${fmt(estate.price(h.id, kind))} Gold`, () => deal(h.name, work())) });
+    const buttons = [];
+    if (estate.usable(state, h.id)) buttons.push({ label: state.home === h.id ? '🏠 Living here' : 'Move in', off: state.home === h.id, run: () => deal(h.name, estate.moveIn(state, h.id)) });
+    if (!owned && !building) buttons.push(ask('Buy', 'buy', () => estate.buyHome(state, h.id)), ask('Build', 'build', () => estate.buildHomeJob(state, h.id)),
+      ask('Rent', 'rent', () => estate.rentHome(state, h.id, 'rent')), ask('Lease', 'lease', () => estate.rentHome(state, h.id, 'lease')));
+    if (value) buttons.push({ label: 'Sell', run: () => confirm(`Sell ${h.name}?`, `You get ${fmt(value)} Gold`, () => deal(h.name, estate.sellHome(state, h.id))) });
+    const sub = building ? `Being built: ${left(Math.max(0, state.building.readyAt - now))} left`
+      : owned ? 'Yours' : rentLeft > 0 ? `Rented: ${left(rentLeft)} left`
+      : `Buy ${fmt(h.price)} · Build ${fmt(estate.price(h.id, 'build'))} · Rent a day ${fmt(estate.price(h.id, 'rent'))} · Lease 30 days ${fmt(estate.price(h.id, 'lease'))}`;
+    return { text: h.name, sub, buttons };
+  });
+  const things = state.owned.filter(id => !HOUSES.some(h => h.id === id) && !id.startsWith('fit_')).map(id => CATALOG[id]?.name);
+  modal('My property', [...rows, { text: 'My things', sub: things.join(', ') || 'Nothing yet' },
+    { text: 'Invite friends over', label: 'Invite', run: invite }]);
+}
+function invite() {
+  if (!net.online()) return friendsSetup();
+  modal('Invite a friend', [{ text: 'Loading…' }]);
+  attempt(net.social, data => modal('Invite a friend', data.friends.length
+    ? data.friends.map(f => ({ text: f.name, label: 'Invite', run: () => attempt(() => net.say(f.id, 1), () => toast(`Invitation sent to ${f.name}`)) }))
+    : [{ text: 'Add friends first with the Friends button' }]));
+}
+
+// ---------- Rooms and portals ----------
+function fade(action) {
+  if (fading) return;
+  fading = true; stopInput(); $('fade').classList.add('on');
+  setTimeout(() => { action(); sitting = null; $('fade').classList.remove('on'); fading = false; hud(); }, 320);
+}
+function place(x, z, ry) { Object.assign(player, { x, z, y: 0, vy: 0, ry, riding: null }); cam.yaw = ry + Math.PI; cam.pitch = 0.24; face = false; steer.yaw = null; $('view').classList.remove('on'); }
+function enter(key) {
+  const R = rooms[key]; act.stop(); place(R.x, R.z + R.hd - 3.2, Math.PI); cam.pitch = 0.3;
+  if (key === 'home') toast(visiting ? `Welcome to ${visiting.name}'s home` : 'Home sweet home');
+}
+function outsideOf(key) {
+  if (key === 'cave') return { x: HATCH.x + 6, z: HATCH.z, ry: Math.PI/2 };
+  const p = key === 'food' ? FOOD_PORTAL : key === 'arena' ? ARENA_PORTAL : residence();
+  return { x: p.x, z: p.z + 2.6, ry: 0 };
+}
+function leave() {
+  const key = roomAt(player.x); act.stop(); sleeping = null;
+  if (visiting) { visiting = null; rebuildStatic(); }
+  const out = outsideOf(key); place(out.x, out.z, out.ry);
+}
+const portals = () => [{ ...FOOD_PORTAL, key: 'food', name: 'Food Hall', color: [1,0.55,0.15] },
+  { ...ARENA_PORTAL, key: 'arena', name: 'Sports Arena', color: [0.15,1,0.65] },
+  { ...residence(), key: 'home', name: 'My Home', color: [0.35,0.65,1] }];
+
+// ---------- Sleeping ----------
+function sleep(spot) {
+  if (!isNight()) return toast('Not sleepy yet. Bedtime is after 7 pm.');
+  sleeping = { left: 3.5, bed: spot.bed, x: spot.x, z: spot.z }; stopInput(); toast('Goodnight… 💤');
+}
+function wake() {
+  const { x, z } = sleeping; sleeping = null;
+  fade(() => { dayTime += (((7 - moonHour()) + 24) % 24)*HOUR; state.energy = 100; nightTold = false; place(x, z, Math.PI/2); save(true); toast('☀️ Good morning! Energy is full.'); });
+}
+
+// ---------- Map and guide ----------
+const places = () => [
+  { icon: '🏠', name: 'Home', ...residence() }, { icon: '🏬', name: 'AT6 Mall', x: 0, z: -38 },
+  { icon: '🍔', name: 'Food Hall', ...FOOD_PORTAL }, { icon: '🏀', name: 'Sports Arena', ...ARENA_PORTAL },
+  { icon: '🚗', name: 'Vehicle Centre', x: -28, z: 14 }, { icon: '📦', name: 'Jobs', x: -14, z: 33 },
+  { icon: '🎰', name: 'Lucky Moon', x: 0, z: -54 }, { icon: '⚽', name: 'Penalties', x: 24, z: -117 },
+  { icon: '⛪', name: 'Church', x: -50, z: 52 }, { icon: '🕌', name: 'Mosque', x: 50, z: 52 },
+  { icon: '🕊️', name: 'Pilgrimage', x: 0, z: 65 }, { icon: '💎', name: 'Underground', x: HATCH.x + 3, z: HATCH.z },
+];
+function setGuide(dest, auto) {
+  if (roomAt(player.x)) {
+    if (dest.name === 'Home' && roomAt(player.x) === 'home' && !visiting) return toast('You are already home');
+    return fade(() => { leave(); setGuide(dest, auto); });
+  }
+  act.stop(); close();
+  const path = route(player, dest);
+  if (!path) return toast('No way there from here');
+  guide = { dest, auto, path, timer: 1 }; steer.yaw = null; face = false; $('view').classList.remove('on'); hud();
+  toast(auto ? `Walking to ${dest.name}. Move to stop.` : `Follow the arrows to ${dest.name}`);
+}
+function stopGuide(msg) { guide = null; if (msg) toast(msg); hud(); }
+const goHomeNow = () => { if (playing) { visiting && !roomAt(player.x) && (visiting = null, rebuildStatic()); setGuide(places()[0], true); } };
+
+const BOUNDS = { x0: -98, x1: 98, z0: -163, z1: 86 };
+function openMap() {
+  modal('Moon map', []);
+  $('modal').classList.add('map');
+  const c = document.createElement('canvas'); c.id = 'bigmap'; c.width = 588; c.height = 747; $('mbody').append(c);
+  const g = c.getContext('2d'), k = 3, P = (x, z) => [(x - BOUNDS.x0)*k, (z - BOUNDS.z0)*k];
+  g.fillStyle = '#111b45'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#5566aa';
+  for (const b of [...solids, ...homeWalls]) if (b.x0 < 100) g.fillRect(...P(b.x0, b.z0), (b.x1-b.x0)*k, (b.z1-b.z0)*k);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const p of places()) {
+    const [x, y] = P(p.x, p.z);
+    g.font = '26px system-ui'; g.fillStyle = '#fff'; g.fillText(p.icon, x, y);
+    g.font = 'bold 15px system-ui';           // neighbours around the mall get their names on different sides
+    const [dx, dy, align] = { 'Food Hall': [-18, 0, 'right'], 'Sports Arena': [18, 0, 'left'], 'Lucky Moon': [0, -22, 'center'] }[p.name] ?? [0, 22, 'center'];
+    g.textAlign = align; g.fillText(p.name, x + dx, y + dy); g.textAlign = 'center';
+  }
+  const me = roomAt(player.x) ? outsideOf(roomAt(player.x)) : player, [mx, my] = P(me.x, me.z);
+  g.fillStyle = '#ff5ad1'; g.beginPath(); g.arc(mx, my, 9, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
+  c.onclick = e => {
+    const b = c.getBoundingClientRect(), x = (e.clientX - b.x)/b.width*c.width/k + BOUNDS.x0, z = (e.clientY - b.y)/b.height*c.height/k + BOUNDS.z0;
+    const near = places().find(p => Math.hypot(p.x - x, p.z - z) < 8);
+    setGuide(near ?? { name: 'your pin', x, z }, false);
+  };
+  const list = document.createElement('div'); list.className = 'chips';
+  for (const p of places()) { const b = document.createElement('button'); b.textContent = `${p.icon} ${p.name}`; b.onclick = () => setGuide(p, false); list.append(b); }
+  if (guide) { const b = document.createElement('button'); b.textContent = '✖ Stop guide'; b.onclick = () => { stopGuide(); close(); }; list.append(b); }
+  $('mbody').append(list);
+}
 
 function jobsBoard() {
   cards('Jobs board', act.jobs.map(j => ({ icon: j.icon, name: j.name, sub: j.info, off: j.need && !j.need(),
@@ -201,7 +338,8 @@ function friends() {
         { text: '', label: 'Accept', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, true), friends) },
         { text: '', label: 'Decline', run: () => attempt(() => net.answerFriend(value(`pin_${q.id}`), q.id, false), friends) }]),
       ...data.friends.map(f => ({ text: `👤 ${f.name}`, label: 'Choose', run: () => friend(f) })),
-      ...data.messages.map(m => ({ text: `💬 ${m.name}: ${net.PHRASES[m.phrase]}` })),
+      ...data.messages.map(m => { const f = m.phrase === 1 && data.friends.find(x => x.name === m.name);
+        return { text: `💬 ${m.name}: ${net.PHRASES[m.phrase]}`, ...(f ? { label: 'Visit', run: () => visit(f) } : {}) }; }),
       { text: "Friend's code", input: 'code', hint: '8 letters/numbers' },
       { text: 'Parent PIN', input: 'pin', secret: true, hint: 'PIN' },
       { text: 'Send a friend request', label: 'Send', run: () => attempt(() => net.requestFriend(value('pin'), value('code')),
@@ -213,16 +351,20 @@ function friends() {
 }
 function friend(f) {
   modal(f.name, [
-    { text: 'Visit their home', label: 'Visit', run: () => attempt(() => net.visit(f.id), data => {
-      visiting = data; act.stop(); player.riding = null; rebuildStatic();
-      Object.assign(player, { x: HOME_PLOTS.starter.x, z: HOME_PLOTS.starter.z + 10, ry: Math.PI }); close(); hud(); }) },
+    { text: 'Visit their home', label: 'Visit', run: () => visit(f) },
     ...net.GIFT_SIZES.map(n => ({ text: `🎁 Gift ${fmt(n)} Gold`, label: 'Gift', off: state.gold < n, run: () => modal('Are you sure?', [
       { text: `Give ${fmt(n)} Gold to ${f.name}?`, label: 'Yes, give', run: () => attempt(() => net.sendGift(f.id, n), () => { toast('Gift sent!'); hud(); friend(f); }) },
       { text: 'Keep my Gold', label: 'No', run: () => friend(f) }]) })),
     ...net.PHRASES.map((p, i) => ({ text: p, label: 'Say', run: () => attempt(() => net.say(f.id, i), () => toast('Sent')) })),
   ]);
 }
-function goHome() { visiting = null; rebuildStatic(); close(); toast('Welcome home'); hud(); }
+function visit(f) {
+  attempt(() => net.visit(f.id), data => {
+    visiting = data; guide = null; close();
+    fade(() => { rebuildStatic(); enter('home'); });
+  });
+}
+function goHome() { close(); goHomeNow(); }
 
 function prizeMachine() {
   modal('Lucky Moon machine', [
@@ -234,12 +376,13 @@ function prizeMachine() {
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
   if (b.dataset.open === 'shop') shops.all();
   if (b.dataset.open === 'friends') friends();
+  if (b.dataset.open === 'map') openMap();
   if (b.dataset.open === 'bag') modal('Inventory', state.owned.map(id => {
     const v = VEHICLES.find(v => v.id === id);
     return { text: CATALOG[id]?.name ?? id, ...(v && !inCave() ? ride(v) : {}) };
-  }));
+  }).concat({ text: 'Homes and property', label: 'Open', run: property }));
   if (b.dataset.open === 'menu') modal('Settings', [
-    { text: 'Go to my house', label: 'Go', run: () => { act.stop(); visiting = null; rebuildStatic(); player.x = HOME_PLOTS.starter.x; player.z = HOME_PLOTS.starter.z + 9; player.riding = null; close(); } },
+    { text: 'My property', label: 'Open', run: property },
     { text: 'Stop the current job or game', label: 'Stop', off: !act.job && !act.game, run: () => { act.stop(); hud(); close(); } },
     { text: 'My badges', label: 'Show', run: () => modal('Badges', BADGES.map(x => ({ text: `${x.icon} ${x.name}`,
       sub: state.badges.includes(x.id) ? 'Earned' : `Reward ${fmt(x.bonus)} Gold` }))) },
@@ -256,9 +399,21 @@ function nearest() {
   const at = (x, z, d) => Math.hypot(player.x - x, player.z - z) < d;
   const doing = act.action();
   if (doing) return doing;
+  if (sleeping || fading) return null;
+  if (sitting) return { label: 'Stand up', run: () => { place(sitting.from.x, sitting.from.z, Math.PI); sitting = null; } };
+  if (roomAt(player.x)) for (const s of roomSpots) if (at(s.x, s.z, s.r)) {
+    if (s.type === 'leave') return { label: 'Go outside', run: () => fade(leave) };
+    if (s.type === 'bed') return visiting ? null : { label: isNight() ? 'Sleep until morning' : 'Bed (sleep after 7 pm)', run: () => sleep(s) };
+    if (s.type === 'sofa') return { label: 'Sit and chill', run: () => { sitting = { ...s.seat, from: { x: s.x + 2.9, z: s.z } }; Object.assign(player, { x: s.seat.x, z: s.seat.z, ry: Math.PI }); } };
+    if (s.type === 'property' && !visiting) return { label: 'My property and invites', run: property };
+    if (s.type === 'shop') return { label: `Order at ${s.name}`, run: () => shops.food(s.name) };
+    if (s.type === 'hoops' && !act.game) return { label: 'Start the 3-point challenge', run: act.hoops };
+  }
+  if (!roomAt(player.x)) for (const h of usableHomes()) if (h.id !== state.home && at(doorOf(h.id).x, doorOf(h.id).z, 2))
+    return { label: `Move into ${h.name}`, run: () => { toast(estate.moveIn(state, h.id).msg); rebuildStatic(); save(true); } };
   const hatch = at(HATCH.x, HATCH.z, 4.5);
   if (hatch && player.riding?.id === 'jeep') return { label: 'Drive down to the underground base', run: () => {
-    player.riding = null; Object.assign(player, { x: CAVE.x, z: CAVE.z + CAVE.half - 4, ry: Math.PI }); cam.yaw = 0; toast('Welcome to the secret base'); } };
+    fade(() => { place(CAVE.x, CAVE.z + CAVE.half - 4, Math.PI); toast('Welcome to the secret base'); }); } };
   if (player.riding) return { label: `Get off ${player.riding.name}`, run: () => { player.riding = null; } };
   for (const p of parked) if (at(p.x, p.z, 3.6)) {
     const own = state.owned.includes(p.v.id);
@@ -271,7 +426,7 @@ function nearest() {
     if (s.type === 'jobs') return act.job || act.game ? { label: 'Finish what you are doing first', run: () => {} }
       : { label: 'Open the jobs board', run: jobsBoard };
     if (s.type === 'hatch') return { label: 'Locked: drive here in your Crater Jeep', run: () => toast('Only a Crater Jeep can reach the underground base.') };
-    if (s.type === 'exit') return { label: 'Climb back up', run: () => { act.stop(); Object.assign(player, { x: HATCH.x + 6, z: HATCH.z, ry: Math.PI/2 }); } };
+    if (s.type === 'exit') return { label: 'Climb back up', run: () => fade(leave) };
     if (s.type === 'secret' && !act.game && !act.job) return { label: 'Secret job: crystal run (60,000)', run: act.crystalRun };
     if (s.type === 'penalty' && !act.game) return { label: 'Start a penalty shootout', run: act.penalties };
     if (s.type === 'dribble' && !act.game) return { label: 'Start the dribble challenge', run: act.dribble };
@@ -293,7 +448,7 @@ function nearest() {
 }
 const interact = () => { if (playing && $('modal').hidden) { if (!player.riding) gesture('Interact'); nearest()?.run(); } hud(); };
 const wave = () => { if (playing && !player.riding && $('modal').hidden) gesture('Wave'); };
-const jump = () => { if (player.y === 0 && !player.riding) player.vy = act.jumpSpeed; };
+const jump = () => { if (player.y === 0 && !player.riding && !sitting && !sleeping) player.vy = act.jumpSpeed; };
 
 // ---------- Input ----------
 function stopInput() { for (const k in keys) keys[k] = false; stick.x = stick.y = 0; stick.id = null; $('stick').firstElementChild.style.transform = ''; }
@@ -322,16 +477,20 @@ let drag = null;
 $('gl').addEventListener('pointerdown', e => { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; $('gl').setPointerCapture(e.pointerId); });
 $('gl').addEventListener('pointermove', e => {
   if (!drag || drag.id !== e.pointerId) return;
-  cam.yaw -= (e.clientX - drag.x)*0.006; cam.pitch = Math.min(1.1, Math.max(0.05, cam.pitch + (e.clientY - drag.y)*0.004));
+  const turned = (e.clientX - drag.x)*0.006;
+  cam.yaw -= turned; if (steer.yaw !== null) steer.yaw -= turned;
+  touched = performance.now(); cam.pitch = Math.min(1.1, Math.max(0.05, cam.pitch + (e.clientY - drag.y)*0.004));
   drag.x = e.clientX; drag.y = e.clientY;
 });
 for (const ev of ['pointerup', 'pointercancel']) $('gl').addEventListener(ev, () => drag = null);
 addEventListener('wheel', e => { if ($('modal').hidden) cam.dist = Math.min(18, Math.max(4, cam.dist + e.deltaY*0.01)); }, { passive: true });
+$('gohome').onclick = goHomeNow; $('map').onclick = () => { if (playing) openMap(); };
+$('view').onclick = () => { face = !face; cam.yaw = face ? player.ry : player.ry + Math.PI; cam.pitch = 0.14; touched = performance.now(); $('view').classList.toggle('on', face); };
 $('wave').onclick = wave; $('jump').onclick = jump; $('act').onclick = interact;
 $('run').onclick = () => { running = !running; $('run').classList.toggle('on', running); };
 
 function welcome() {
-  regen(state);
+  regen(state); estate.settle(state).forEach(toast);
   const bonus = daily(state);
   if (bonus) toast(`☀️ Daily reward: +${fmt(DAILY_REWARD)} Gold`);
   celebrate(); save(true); hud();
@@ -369,38 +528,74 @@ const turn = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to
 function update(dt) {
   let ix = stick.x + (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   let iy = stick.y + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
-  const mag = Math.min(1, Math.hypot(ix, iy));
+  let mag = Math.min(1, Math.hypot(ix, iy));
+  if (sleeping) { if ((sleeping.left -= dt) <= 0 && !fading) wake(); mag = 0; }
+  if (fading || sleeping) mag = 0;
+  if (sitting && mag > 0.3) { player.x = sitting.from.x; player.z = sitting.from.z; sitting = null; }
+  if (sitting) mag = 0;
   const sprint = (running || keys.ShiftLeft || keys.ShiftRight) && state.energy > 0;
-  player.sprinting = sprint;
-  const speed = player.riding ? player.riding.speed : sprint ? 8.5 : 4;
-  player.move = mag;
+  let speed = player.riding ? player.riding.speed : sprint ? 8.5 : 4;
+  let heading = null;
   if (mag > 0.08) {
-    const a = Math.atan2(ix, iy) + cam.yaw;
-    player.ry = turn(player.ry, a, Math.min(1, dt*12));
-    const step = speed*mag*dt;
-    player.x += Math.sin(a)*step; player.z += Math.cos(a)*step;
+    if (guide?.auto) stopGuide('Stopped');
+    const input = Math.atan2(ix, iy);
+    // keep the same direction while the camera swings round behind
+    if (steer.yaw === null || Math.abs(Math.atan2(Math.sin(input - steer.input), Math.cos(input - steer.input))) > 0.6) Object.assign(steer, { yaw: cam.yaw, input });
+    heading = input + steer.yaw;
+    if (face) { face = false; $('view').classList.remove('on'); }
+  } else steer.yaw = null;
+  if (guide?.auto && !fading) {
+    while (guide.path.length > 1 && Math.hypot(guide.path[0][0] - player.x, guide.path[0][1] - player.z) < 0.8) guide.path.shift();
+    heading = Math.atan2(guide.path[0][0] - player.x, guide.path[0][1] - player.z);
+    mag = 1; if (!player.riding) speed = 7.5;
+  }
+  player.sprinting = sprint || (guide?.auto && !player.riding);
+  player.move = mag;
+  if (heading !== null && mag > 0.08) {
+    player.ry = turn(player.ry, heading, Math.min(1, dt*12));
+    let step = speed*mag*dt;
+    if (guide?.auto) step = Math.min(step, Math.hypot(guide.path[0][0] - player.x, guide.path[0][1] - player.z));
+    player.x += Math.sin(heading)*step; player.z += Math.cos(heading)*step;
     player.phase += step*(player.riding ? 0.9 : 2.2);
-    if (sprint && !player.riding) state.energy = Math.max(0, state.energy - dt*2);
+    if (sprint && !player.riding && !guide?.auto) state.energy = Math.max(0, state.energy - dt*2);
+    // camera follows from behind, unless the player has just turned it
+    if (!drag && performance.now() - touched > 1200) cam.yaw = turn(cam.yaw, player.ry + Math.PI, Math.min(1, dt*3));
   }
   player.vy -= 9*dt; player.y += player.vy*dt;          // low Moon gravity
   if (player.y < 0) { player.y = 0; player.vy = 0; }
   const limit = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  if (inCave()) {
-    const h = CAVE.half - 0.5;
-    player.x = limit(player.x, CAVE.x - h, CAVE.x + h); player.z = limit(player.z, CAVE.z - h, CAVE.z + h);
+  const R = rooms[roomAt(player.x)];
+  if (R) {
+    player.x = limit(player.x, R.x - R.hw + 0.5, R.x + R.hw - 0.5); player.z = limit(player.z, R.z - R.hd + 0.5, R.z + R.hd - 0.5);
   } else { player.x = limit(player.x, -96, 96); player.z = limit(player.z, -159, 84); }
   // vehicles wait outside holy places
   if (player.riding && spots.some(s => (s.type === 'worship' && Math.hypot(player.x - s.x, player.z - s.z) < 9) || (s.type === 'pilgrimage' && Math.hypot(player.x, player.z - 72) < 11))) {
     player.riding = null; toast('Please walk here. Your ride is safe.');
   }
-  collide(player, player.riding ? 1.3 : 0.45);
+  if (!sitting) collide(player, player.riding ? 1.3 : 0.45);
+
+  // walking into a portal
+  if (!fading && !sitting && !sleeping) {
+    if (R) {
+      if (roomAt(player.x) !== 'cave' && player.z > R.z + R.hd - 1.5 && Math.abs(player.x - R.x) < 1.2) fade(leave);
+    } else for (const p of portals()) {
+      if (Math.hypot(player.x - p.x, player.z - p.z) > 1.2 || (guide?.auto && Math.hypot(guide.dest.x - p.x, guide.dest.z - p.z) > 1)) continue;
+      guide = null; fade(() => enter(p.key));
+    }
+  }
+  if (guide) {
+    const d = Math.hypot(player.x - guide.dest.x, player.z - guide.dest.z);
+    if (d < (guide.auto ? 0.9 : 2.5)) stopGuide(`You have arrived: ${guide.dest.name}`);
+    else if (!guide.auto && (guide.timer -= dt) < 0) { guide.timer = 1; guide.path = route(player, guide.dest) ?? guide.path; }
+  }
+  if (isNight() && !nightTold && !roomAt(player.x)) { nightTold = true; toast('🌙 It is night. Go home to sleep.'); }
 
   if (!state.mallVisited && player.z < -31 && Math.abs(player.x) < 70) {
     state.mallVisited = true; state.gold += REWARDS.mallQuest; hud(); save(); toast(`Quest complete! +${fmt(REWARDS.mallQuest)} Gold`);
   }
   // walking up to a food counter opens the order screen once
-  const counter = !player.riding && !act.game && spots.find(s => s.type === 'shop' && Math.hypot(player.x - s.x, player.z - s.z) < 1.4);
-  if (counter && counter !== shopNear && shopFor(counter.name) === 'food') { shopNear = counter; stopInput(); shops.food(counter.name); }
+  const counter = !player.riding && !act.game && [...spots, ...roomSpots].find(s => s.type === 'shop' && Math.hypot(player.x - s.x, player.z - s.z) < 1.4);
+  if (counter && !guide && counter !== shopNear && shopFor(counter.name) === 'food') { shopNear = counter; stopInput(); shops.food(counter.name); }
   if (!counter) shopNear = null;
   act.update(dt);
   dayTime += dt;
@@ -432,7 +627,11 @@ function update(dt) {
     } else pet.phase += dt*2;
   }
   for (const w of walkers) { w.z += w.dir*w.speed*dt; if (w.z > 75 || w.z < -135) w.dir *= -1; }
-  if ((cooldown -= dt) < 0) { cooldown = 10; regen(state); daily(state); celebrate(); save(true); }
+  if ((cooldown -= dt) < 0) {
+    cooldown = 10; regen(state); daily(state); celebrate();
+    const news = estate.settle(state); if (news.length) { news.forEach(toast); rebuildStatic(); }
+    save(true);
+  }
   hud();
 }
 
@@ -455,6 +654,13 @@ function draw(t, dt) {
       self.animate('Idle', dt, 1, false, { LeftUpLeg: [-1.3, 0.4], RightUpLeg: [-1.3, -0.4], LeftLeg: 1.3, RightLeg: 1.3 });
       show(self, player.x, v.type === 'horse' ? 0.78 : 0.18, player.z, player.ry);
     }
+  } else if (sleeping) {
+    self.animate('Idle', dt, 0.3);
+    r.actors.push({ actor: self, matrix: M.trs(sleeping.bed.x, 1.05, sleeping.bed.z + 0.75, 1, 1, 1, 0, -Math.PI/2) });
+  } else if (sitting) {
+    self.tint = OUTFITS.find(o => o.id === state.outfit)?.tint ?? [1,1,1];
+    self.animate('Idle', dt, 1, false, { LeftUpLeg: -1.35, RightUpLeg: -1.35, LeftLeg: 1.35, RightLeg: 1.35 });
+    show(self, sitting.x, -0.28, sitting.z, Math.PI);
   } else {
     self.tint = OUTFITS.find(o => o.id === state?.outfit)?.tint ?? [1,1,1];
     const moving = player.move > 0.08, fast = moving && player.sprinting;
@@ -484,17 +690,53 @@ function draw(t, dt) {
       'sphere', 0, 0, 0, 0.6, 0.6, 0.6, [0.9,0.35,0.05], MAT.plain, 0.4);
   }
   act.draw(dt, show);
+  // the friend you are visiting stands up to greet you
+  if (visiting) {
+    const s = roomSpots.find(s => s.type === 'sofa');
+    if (host?.skin !== (visiting.look ?? 'boy')) host = new Actor(visiting.look ?? 'boy', people[visiting.look ?? 'boy']);
+    host.tint = OUTFITS.find(o => o.id === visiting.outfit)?.tint ?? [1,1,1];
+    host.animate(t % 8 < 2.5 ? 'Wave' : 'Idle', dt);
+    show(host, s.host.x, 0, s.host.z, 0);
+  }
+  // portals
+  const ring = (x, z, color) => {
+    for (let i = 0; i < 20; i++) { const a = i/20*6.283 + t; r.add('moving', 'sphere', M.trs(x + Math.cos(a)*1.25, 1.55 + Math.sin(a)*1.45, z, 0.24, 0.24, 0.24), color, MAT.glow); }
+    for (let i = 0; i < 8; i++) { const a = i/8*6.283 - t*1.7, d = 0.35 + (i % 3)*0.25; r.add('moving', 'sphere', M.trs(x + Math.cos(a)*d, 1.55 + Math.sin(a)*d, z, 0.13, 0.13, 0.13), color, MAT.glow); }
+  };
+  for (const p of portals()) ring(p.x, p.z, p.color);
+  for (const s of roomSpots) if (s.type === 'leave') ring(s.x, s.z + 0.5, [1,0.7,0.2]);
+  // guide arrows on the ground, and one over the player's head
+  if (guide && !roomAt(player.x)) {
+    const chevron = (x, y, z, a, s) => { const P = placer(r, 'moving', x, y, z, a);
+      for (const side of [-1, 1]) P('box', side*0.3*s, 0, 0, 0.9*s, 0.08, 0.26*s, [0.2,1,0.55], MAT.glow, 0.2, 0, 0, side*0.7); };
+    let from = [player.x, player.z], carry = 2 - (t*3 % 2), count = 0;
+    for (const to of guide.path) {
+      const len = Math.hypot(to[0] - from[0], to[1] - from[1]), a = Math.atan2(to[0] - from[0], to[1] - from[1]);
+      for (; carry < len && count < 14; carry += 2.2, count++) chevron(from[0] + Math.sin(a)*carry, 0.12, from[1] + Math.cos(a)*carry, a, 1);
+      carry -= len; from = to;
+    }
+    const next = guide.path.find(p => Math.hypot(p[0] - player.x, p[1] - player.z) > 1.5) ?? guide.path.at(-1);
+    chevron(player.x, 2.75 + Math.sin(t*5)*0.08, player.z, Math.atan2(next[0] - player.x, next[1] - player.z), 0.75);
+  }
   // day and night: a full Moon day takes eight minutes
-  const sunUp = Math.max(0, Math.min(1, 0.6 + Math.sin(dayTime/480*Math.PI*2)*1.2));
-  r.day = inCave() ? 1 : sunUp;
+  const sunUp = Math.max(0, Math.min(1, 0.6 + Math.cos(dayTime/480*Math.PI*2)*1.2));
+  r.day = inCave() ? 1 : sunUp; r.indoor = inCave() ? 1 : 0;
   r.upload('moving');
 
   const target = [player.x, 1.7 + player.y*0.5, player.z];
   let dist = cam.dist + (player.riding ? 3 : 0);
   if (!playing) { cam.yaw = Math.sin(t*0.1)*0.35; dist = 17; }
-  const pitch = inCave() ? Math.min(cam.pitch, 0.55) : cam.pitch;
+  const pitch = inCave() ? Math.min(cam.pitch, 0.6) : cam.pitch;
   const dir = [Math.sin(cam.yaw)*Math.cos(pitch), Math.sin(pitch), Math.cos(cam.yaw)*Math.cos(pitch)];
-  if (inCave()) dist = Math.min(dist, 7);
+  const room = rooms[roomAt(player.x)];
+  if (room) {                                   // keep the camera inside the walls
+    dist = Math.min(dist, 7);
+    for (const [i, lo, hi] of [[0, room.x - room.hw + 0.4, room.x + room.hw - 0.4], [1, 0.3, room.h - 0.5], [2, room.z - room.hd + 0.4, room.z + room.hd - 0.4]]) {
+      if (dir[i] > 1e-3) dist = Math.min(dist, (hi - target[i])/dir[i]);
+      if (dir[i] < -1e-3) dist = Math.min(dist, (lo - target[i])/dir[i]);
+    }
+    dist = Math.max(1.6, dist);
+  }
   // Pull the camera in front of walls
   search: for (let s = 1; s <= dist; s += 0.4) {
     const x = target[0] + dir[0]*s, y = target[1] + dir[1]*s, z = target[2] + dir[2]*s;
@@ -504,16 +746,19 @@ function draw(t, dt) {
   r.render(target.map((v, i) => v + dir[i]*dist), target, [player.x, 0, player.z]);
 
   if (playing) {
-    const hours = (12 + dayTime/480*24) % 24;
+    const hours = moonHour();
     $('clock').textContent = `${sunUp > 0.5 ? '☀️' : '🌙'} Moon time ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor(hours % 1*60)).padStart(2, '0')}`;
   }
   let i = 0;
   label(i++, state ? `👑 ${state.name}` : '', player.x, player.y + 2.15, player.z);
   label(i++, hasPet ? '🐾 Bella' : '🐾 Bella (Pet Paradise)', hasPet ? pet.x : 4, 1.3, hasPet ? pet.z : 27);
   for (const p of parked) label(i++, p.v.name, p.x, 2.7, p.z);
-  for (const h of HOUSES) label(i++, (visiting?.owned ?? state?.owned)?.includes(h.id) ? `🏠 ${h.name}` : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
+  for (const h of HOUSES) label(i++, state && estate.usable(state, h.id) ? (state.home === h.id ? '🏠 My Home' : `🏡 ${h.name}`) : '', HOME_PLOTS[h.id].x, 6, HOME_PLOTS[h.id].z);
+  for (const p of portals().slice(0, 2)) label(i++, `🌀 ${p.name}`, p.x, 3.4, p.z);
+  if (visiting) { const s = roomSpots.find(s => s.type === 'sofa'); label(i++, visiting.name, s.host.x, 2, s.host.z); }
+  else label(i++, '', 0, 0, 0);
   labels.forEach((el, n) => { if (!el.textContent) el.hidden = true; });
-  if (playing) { minimap(); const n = nearest(); $('prompt').hidden = !n || !$('modal').hidden; if (n) $('prompt').textContent = (low ? '✋ ' : 'E: ') + n.label; }
+  if (playing) { minimap(); $('gohome').classList.toggle('on', !!guide?.auto); const n = nearest(); $('prompt').hidden = !n || !$('modal').hidden; if (n) $('prompt').textContent = (low ? '✋ ' : 'E: ') + n.label; }
 }
 const mg = $('map').getContext('2d');
 function minimap() {
@@ -529,6 +774,8 @@ function minimap() {
       mg.moveTo(...at(78, 0)); mg.lineTo(...at(56, 0.2)); mg.lineTo(...at(56, -0.2)); }
     mg.fill();
   }
+  if (guide) { mg.strokeStyle = '#35ff9a'; mg.lineWidth = 3; mg.beginPath(); mg.moveTo(80, 80);
+    for (const p of guide.path) mg.lineTo(...pt(p[0], p[1])); mg.stroke(); }
   mg.save(); mg.translate(80, 80); mg.rotate(Math.PI - player.ry); mg.fillStyle = '#ff5ad1';
   mg.beginPath(); mg.moveTo(0, -10); mg.lineTo(7, 8); mg.lineTo(-7, 8); mg.fill(); mg.restore();
 }
@@ -546,4 +793,4 @@ addEventListener('visibilitychange', () => {
   if (document.hidden) save(true); else net.pull().then(() => { welcome(); rebuildStatic(); }).catch(() => {});
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.demoon = { player, cam, act, get state() { return state; }, hud, rebuildStatic, setTime: t => { dayTime = t; } };   // for testing
+window.demoon = { player, cam, act, get guide() { return guide; }, get time() { return dayTime; }, get state() { return state; }, hud, rebuildStatic, setTime: t => { dayTime = t; } };   // for testing

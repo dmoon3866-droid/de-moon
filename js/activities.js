@@ -4,6 +4,7 @@ import { placer } from './models.js';
 import { DROPS, CAVE } from './world.js';
 import { REWARDS, VEHICLES } from './data.js';
 import { Actor } from './gltf.js';
+import { ARENA } from './rooms.js';
 
 const GOAL_Z = -128, SPOT_Z = -117;
 const CONES = [[32, -88], [24, -96], [15, -104], [24, -112], [33, -104], [24, -88]];
@@ -47,7 +48,16 @@ export function createActivities(ctx) {
 
   const aim = () => 24 + Math.sin(game.t*2.6)*3.4;
 
+  function hoops() {
+    game = { type: 'hoops', shots: 0, goals: 0, t: 0, flight: null };
+    Object.assign(player, { x: ARENA.x, z: ARENA.lineZ + 1.5, ry: Math.PI }); ctx.cam.yaw = 0;
+    toast('Shoot when the gold marker is over the hoop!');
+  }
+  const hoopAim = () => ARENA.x + Math.sin(game.t*2.4)*3;
+
   function action() {            // what Interact does during an activity
+    if (game?.type === 'hoops') return { label: game.flight ? 'Watch…' : `Shoot (${game.goals}/${game.shots}, 5 shots)`,
+      run: () => { if (!game.flight) game.flight = { t: 0, x: hoopAim() }; } };
     if (game?.type === 'penalty') return { label: game.flight ? 'Watch…' : `Shoot (${game.goals}/${game.shots}, 5 shots)`,
       run: () => { if (!game.flight) game.flight = { t: 0, x: aim() }; } };
     if (job?.type === 'wash') {
@@ -95,6 +105,16 @@ export function createActivities(ctx) {
         }
       } else resetBall(24, SPOT_Z);
     }
+    if (game?.type === 'hoops') {
+      game.t += dt;
+      const f = game.flight;
+      if (f && (f.t += dt) > 0.9) {
+        const hit = Math.abs(f.x - ARENA.x) < 0.75;
+        game.flight = null; game.shots++; if (hit) game.goals++;
+        toast(hit ? 'Swish! 🏀' : 'Just missed!');
+        if (game.shots === 5) { const { goals } = game; game = null; reward(goals*3_000, `${goals} of 5 baskets`); }
+      }
+    }
     if (game?.type === 'dribble') {
       game.time += dt;
       const [x, z] = CONES[game.next];
@@ -122,6 +142,13 @@ export function createActivities(ctx) {
       keeper.animate('Idle', dt); show(keeper, game.keeperX, 0, GOAL_Z + 0.8, 0);
       cube(aim(), 1.6, GOAL_Z + 0.2, 0.5, [1,0.8,0.1]);
     }
+    if (game?.type === 'hoops') {
+      cube(hoopAim(), 5.6, ARENA.hoopZ, 0.4, [1,0.8,0.1]);
+      const f = game.flight, k = f ? f.t/0.9 : 0;
+      const x = f ? ARENA.x + (f.x - ARENA.x)*k : player.x + 0.35, y = f ? 1.6 + 2.2*k + Math.sin(k*Math.PI)*2.4 : 1.2;
+      const z = f ? ARENA.lineZ + (ARENA.hoopZ - ARENA.lineZ)*k : player.z - 0.35;
+      r.add('moving', 'sphere', ctx.M.trs(x, y, z, 0.55, 0.55, 0.55), [0.95,0.4,0.05], MAT.plain, 0.4);
+    }
     if (game?.type === 'dribble') for (const [i, [x, z]] of CONES.entries()) {
       if (i < game.next) continue;
       const P = placer(r, 'moving', x, 0, z, 0);
@@ -136,13 +163,14 @@ export function createActivities(ctx) {
   }
 
   return {
-    jobs, crystalRun, penalties, dribble, action, update, draw,
+    jobs, crystalRun, penalties, dribble, hoops, action, update, draw,
     stop() { job = null; game = null; resetBall(); },
     get job() { return job; }, get game() { return game; },
     get jumpSpeed() { return event?.type === 'lowg' ? 8.5 : 6; },
     status() {
       if (game?.type === 'crystals') return `💎 ${8 - game.list.length}/8 crystals · ${Math.ceil(game.time)} s`;
       if (game?.type === 'penalty') return `⚽ Penalties ${game.goals} of ${game.shots}`;
+      if (game?.type === 'hoops') return `🏀 Baskets ${game.goals} of ${game.shots}`;
       if (game?.type === 'dribble') return `🥇 Ring ${game.next + 1}/${CONES.length} · ${game.time.toFixed(0)} s`;
       if (job?.type === 'parcel') return `📦 Deliver the parcel to the green beam`;
       if (job?.type === 'food') return `🍔 Deliver the food · ${Math.floor(job.time)} s`;

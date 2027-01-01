@@ -34,6 +34,15 @@ The girl model has a ponytail and no hijab yet; that needs a new model or an add
 **Limits of online:** the game on the device still works out Gold and purchases, so a skilled
 user could cheat their own save. Friends do not see each other walking around yet.
 
+## Added in version 0.4
+- The new DE-MOON logo, loading picture and icons.
+- Three portal rooms: Food Hall, Sports Arena (3-point challenge) and your own home.
+- Homes you can buy, build, rent, lease and sell; sleeping, the sofa, technology and friend visits.
+- Camera behind the character, turning all the way round, with a Face button.
+- Go home button, and a map with guide arrows.
+
+Friends do not yet walk around together live: a visit shows the friend's home and character.
+
 ## Changes made to the original ideas
 | Idea | Change | Why |
 |---|---|---|

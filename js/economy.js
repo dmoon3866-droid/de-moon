@@ -1,7 +1,7 @@
 // Pure game rules (no graphics), so they can be tested and later moved to a server.
-import { START_GOLD, VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, DUPLICATE_REFUND, OUTFITS, BADGES, DAILY_REWARD, ENERGY_PER_MINUTE } from './data.js';
+import { START_GOLD, VEHICLES, HOUSES, PETS, FURNITURE, FOOD, PRIZES, SPIN_PRICE, DUPLICATE_REFUND, OUTFITS, BADGES, DAILY_REWARD, ENERGY_PER_MINUTE, TECH } from './data.js';
 
-export const CATALOG = Object.fromEntries([...VEHICLES, ...HOUSES, ...PETS, ...FURNITURE, ...OUTFITS].map(i => [i.id, i]));
+export const CATALOG = Object.fromEntries([...VEHICLES, ...HOUSES, ...PETS, ...FURNITURE, ...OUTFITS, ...TECH].map(i => [i.id, i]));
 
 export function newState(name = 'Player') {
   return upgrade({ v: 1, name, gold: START_GOLD, energy: 100, owned: ['starter'], mallVisited: false });
@@ -46,6 +46,7 @@ export function upgrade(s) {
   s.stats = { jobs: 0, perfect: 0, dribble: 0, crystals: 0, days: 0, ...s.stats };
   s.badges ??= [];
   s.outfit ??= 'fit_silver';
+  s.home ??= 'starter'; s.paid ??= {}; s.tenancy ??= {}; s.building ??= null;
   if (!s.owned.includes('fit_silver')) s.owned.push('fit_silver');
   return s;
 }

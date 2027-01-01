@@ -230,6 +230,7 @@ export function buildWorld(r, withSigns = true) {
   return { solids, spots };
 }
 
+export const doorOf = id => ({ x: HOME_PLOTS[id].x, z: HOME_PLOTS[id].z + { starter: 8, cottage: 10, mansion: 13, palace: 18, crater: 10, cliff: 11 }[id]/2 + 1.4 });
 export function buildHome(r, set, id) {
   const tint = { crater: [0.9,0.6,0.35], cliff: [0.5,0.55,0.85], starter: [0.75,0.55,0.4], cottage: [0.4,0.65,0.72], mansion: [0.78,0.78,0.86], palace: [0.92,0.82,0.55] }[id];
   return house(r, set, HOME_PLOTS[id].x, HOME_PLOTS[id].z, id, tint);
